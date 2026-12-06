@@ -1,0 +1,21 @@
+{
+  "name": "dev-disk-cleanup-pro",
+  "version": "1.0.1",
+  "description": "Audit-first disk cleaner for software engineers: mobile/native (Xcode, Android, Flutter, React Native), frontend/web (node_modules, package manager stores, browser automation binaries), and general toolchains (Docker, Homebrew, Python/Rust/Go/JVM, editors, git, OS junk). Never deletes without showing exact items and getting approval first.",
+  "author": {
+    "name": "Furkan Vijapura"
+  },
+  "homepage": "https://github.com/furkanvijapura/dev-disk-cleanup-pro",
+  "license": "MIT",
+  "keywords": [
+    "disk-cleanup",
+    "developer-tools",
+    "xcode",
+    "android",
+    "flutter",
+    "node",
+    "docker",
+    "storage"
+  ],
+  "repository": "https://github.com/furkanvijapura/dev-disk-cleanup-pro"
+}

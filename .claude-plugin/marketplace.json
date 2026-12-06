@@ -1,0 +1,33 @@
+{
+  "name": "dev-disk-cleanup-pro",
+  "owner": {
+    "name": "Furkan Vijapura"
+  },
+  "metadata": {
+    "description": "Audit-first disk cleanup for developers, as a Claude Code plugin."
+  },
+  "plugins": [
+    {
+      "name": "dev-disk-cleanup-pro",
+      "source": "./plugins/dev-disk-cleanup-pro",
+      "description": "Audit-first disk cleaner for software engineers: mobile/native (Xcode, Android, Flutter, React Native), frontend/web (node_modules, package manager stores, browser automation binaries), and general toolchains (Docker, Homebrew, Python/Rust/Go/JVM, editors, git, OS junk). Never deletes without showing exact items and getting approval first.",
+      "version": "1.0.1",
+      "author": {
+        "name": "Furkan Vijapura"
+      },
+      "homepage": "https://github.com/furkanvijapura/dev-disk-cleanup-pro",
+      "license": "MIT",
+      "keywords": [
+        "disk-cleanup",
+        "developer-tools",
+        "xcode",
+        "android",
+        "flutter",
+        "node",
+        "docker",
+        "storage"
+      ],
+      "category": "developer-tools"
+    }
+  ]
+}

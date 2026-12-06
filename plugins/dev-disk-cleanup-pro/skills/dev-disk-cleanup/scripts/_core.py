@@ -1,0 +1,739 @@
+"""
+Shared engine for dev-disk-cleanup-pro.
+
+Design notes / bug fixes relative to the three predecessor skills
+(android-disk-cleanup, flutter-clean, xcode-disk-cleanup) this plugin
+replaces — kept here as comments because they are exactly the things a
+future edit could silently reintroduce:
+
+1. Trash collisions used to nest a folder inside another of the same
+   name when two candidates shared a basename (two different projects'
+   ".dart_tool", say). `unique_trash_destination()` below always
+   computes a name that does not exist yet, using a counter, and never
+   relies on shutil.move's "move into an existing directory" fallback.
+
+2. One refused/changed candidate used to abort the whole apply call,
+   losing every other already-valid item in the batch. `apply_cleanup`
+   now isolates each candidate: a per-item problem is recorded as a
+   skipped result and the rest proceed. Only a handful of *global*
+   preconditions (bad confirm phrase, zero ids, missing irreversible
+   confirmation when an irreversible id is present) abort before
+   anything runs.
+
+3. The process guard used to substring-match a command list that could
+   contain the agent's own shell invocation (e.g. a `grep` for
+   "GradleDaemon" matching the grep command itself, or the harness's
+   shell-snapshot sourcing line). `blocking_processes()` excludes the
+   current process and every one of its ancestors, matches on anchored
+   word-boundary patterns against the executable's own command name
+   first and only falls back to the full argv for cases that need it
+   (e.g. a bare `java` running a *DaemonMain class), and explicitly
+   drops any process whose argv contains this script's own path or
+   "shell-snapshots" (the harness's own wrapper).
+
+4. Free space was only ever measured on the user's home volume, so a
+   cleanup on an external project drive reported "no change" even when
+   it worked. `measure_volumes()` measures every distinct volume that
+   the *selected* candidates actually touch.
+
+5. Parsing a plist with Python's `plistlib` pulls in `pyexpat`, which
+   can fail to load against an older system libexpat on a mismatched
+   Python build (observed: Homebrew Python 3.14 vs macOS 26.2). Nothing
+   here imports `plistlib` or the `xml` package; `read_plist()` shells
+   out to `/usr/bin/plutil -convert json -o -`, which macOS always has
+   and which never touches a Python XML binding.
+
+6. "Newest" was compared by folder-name string, not by parsed version,
+   so "27.0.1" sorted after "27.2.1" wrongly looked newer. `parse_version()`
+   and `newest_per_group()` compare numeric tuples.
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable, Iterable
+
+SCHEMA_VERSION = 2
+CONFIRM_PHRASE = "I_APPROVED_THE_SELECTED_ITEMS"
+CONFIRM_IRREVERSIBLE_PHRASE = "I_APPROVED_IRREVERSIBLE_DELETION"
+CONFIRM_USERDATA_PHRASE = "I_UNDERSTAND_THIS_IS_MY_OWN_DATA_NOT_A_CACHE"
+
+# Userdata items are never part of the normal audit/apply flow (apply_cleanup
+# refuses risk=="userdata" unconditionally). The *only* way to remove one is
+# `remove_user_data_path()` below, which takes a literal path typed by the
+# user (never an audit ID, so it can never be swept up by a category
+# approval), and only accepts paths under one of these roots as a final
+# defense even if a recognizer mis-tags something.
+USERDATA_ALLOWED_ROOT_PATTERNS = [
+    r"/\.claude(/|$)",
+    r"/Library/Application Support/Claude(/|$)",
+    r"/\.codex(/|$)",
+    r"/\.gemini(/|$)",
+    r"/\.cursor(/|$)",
+    r"/Library/Application Support/Cursor(/|$)",
+    r"/\.ollama/models(/|$)",
+    r"/\.cache/huggingface(/|$)",
+    r"/\.cache/torch(/|$)",
+]
+
+# Risk tiers. "preserve"/"userdata" candidates are always report-only and
+# the apply path refuses to touch them no matter what IDs are passed.
+REGENERABLE = "regenerable"
+EXPENSIVE = "expensive"          # regenerable, but a real re-download/rebuild cost
+DESTRUCTIVE = "destructive"      # local state lost, not just rebuild time
+IRREVERSIBLE = "irreversible"    # a supported delete API with no undo (simctl runtime, etc.)
+PRESERVE = "preserve"            # never a candidate for mutation
+USERDATA = "userdata"            # looks like a cache, is actually the user's own data/work
+
+NEVER_MUTATE_RISKS = {PRESERVE, USERDATA}
+
+ACTION_TRASH = "trash-path"
+ACTION_COMMAND = "run-command"          # a supported CLI clean command, not a raw delete
+ACTION_SIMCTL_RUNTIME_DELETE = "simctl-runtime-delete"
+ACTION_SIMCTL_DEVICE_DELETE = "simctl-device-delete"
+ACTION_REPORT_ONLY = "report-only"
+
+
+def run(cmd: list[str], *, timeout: int = 60, input_text: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        input=input_text,
+    )
+
+
+def gibibytes(n: int) -> float:
+    return round(n / (1024 ** 3), 2)
+
+
+def directory_size(path: Path) -> int:
+    if path.is_symlink():
+        return 0
+    if path.is_file():
+        try:
+            # Path.stat() only gained follow_symlinks in 3.10; Path.lstat()
+            # already means "don't follow" on every version and is what we want.
+            return path.lstat().st_size
+        except OSError:
+            return 0
+    total = 0
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                try:
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        total += directory_size(Path(entry.path))
+                    else:
+                        total += entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    continue
+    except OSError:
+        return 0
+    return total
+
+
+def path_fingerprint(path: Path) -> dict[str, int] | None:
+    try:
+        st = path.lstat()
+    except OSError:
+        return None
+    return {"device": st.st_dev, "inode": st.st_ino}
+
+
+def validate_fingerprint(path: Path, expected: dict[str, int] | None) -> None:
+    if expected is None:
+        return
+    current = path_fingerprint(path)
+    if current is None:
+        raise CandidateGone(f"{path} no longer exists")
+    if current != expected:
+        raise CandidateChanged(f"{path} changed identity since the audit (moved, deleted and recreated)")
+
+
+def newest_mtime(path: Path, *, skip_names: set[str] | None = None) -> float | None:
+    """Newest mtime of any file under path, skipping directories named in skip_names
+    (e.g. node_modules, .git, build artifacts) so a rebuild of the *artifact* doesn't
+    count as "recent activity" on the *project*."""
+    skip_names = skip_names or set()
+    newest: float | None = None
+    try:
+        top = path.lstat().st_mtime
+        newest = top
+    except OSError:
+        pass
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                if entry.name in skip_names or entry.name == ".git":
+                    continue
+                try:
+                    if entry.is_symlink():
+                        continue
+                    if entry.is_dir(follow_symlinks=False):
+                        sub = newest_mtime(Path(entry.path), skip_names=skip_names)
+                    else:
+                        sub = entry.stat(follow_symlinks=False).st_mtime
+                except OSError:
+                    continue
+                if sub is not None and (newest is None or sub > newest):
+                    newest = sub
+    except OSError:
+        pass
+    return newest
+
+
+def days_since(ts: float | None) -> int | None:
+    if ts is None:
+        return None
+    return int((dt.datetime.now().timestamp() - ts) / 86400)
+
+
+_VERSION_RE = re.compile(r"\d+")
+
+
+def parse_version(label: str) -> tuple[int, ...]:
+    """Numeric tuple from the digit groups in a version-ish string, so "27.0.1"
+    and "27.2.1" compare correctly regardless of folder-name string sort."""
+    nums = [int(n) for n in _VERSION_RE.findall(label)]
+    return tuple(nums) if nums else (0,)
+
+
+def newest_per_group(items: list[Any], *, key: Callable[[Any], str], group: Callable[[Any], str]) -> dict[str, Any]:
+    """Pick the item with the highest parsed version per group key."""
+    best: dict[str, Any] = {}
+    best_version: dict[str, tuple[int, ...]] = {}
+    for item in items:
+        g = group(item)
+        v = parse_version(key(item))
+        if g not in best or v > best_version[g]:
+            best[g] = item
+            best_version[g] = v
+    return best
+
+
+def read_plist(path: Path) -> dict[str, Any] | None:
+    """Read a plist as JSON via `plutil`, never through Python's plistlib/pyexpat."""
+    try:
+        result = run(["/usr/bin/plutil", "-convert", "json", "-o", "-", str(path)])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return None
+
+
+def git_root(path: Path) -> Path | None:
+    result = run(["git", "-C", str(path), "rev-parse", "--show-toplevel"])
+    if result.returncode != 0:
+        return None
+    return Path(result.stdout.strip())
+
+
+def git_tracks_anything_under(path: Path) -> bool:
+    """True if git tracks the path itself, or anything inside it (the
+    classic trap: a committed Pods/ or vendor/ that looks like a cache)."""
+    if not path.exists():
+        return False
+    root = git_root(path.parent if path.is_file() else path)
+    if root is None:
+        return False
+    rel = os.path.relpath(path, root)
+    if rel.startswith(".."):
+        return False
+    result = run(["git", "-C", str(root), "ls-files", "--", rel])
+    return bool(result.stdout.strip())
+
+
+def git_check_ignore(path: Path) -> bool:
+    """True only when git explicitly ignores this exact path. Use this as the
+    *required* extra proof for generic artifact names (build, dist, out,
+    vendor, bin, obj) before ever proposing them."""
+    root = git_root(path.parent)
+    if root is None:
+        return True  # no git repo at all: nothing to protect against here
+    result = run(["git", "-C", str(root), "check-ignore", "-q", str(path)])
+    return result.returncode == 0
+
+
+SKIP_DESCEND_NAMES = {
+    "node_modules", ".git", "Pods", "target", "build", ".dart_tool",
+    "vendor", ".venv", "venv", ".build", "DerivedData", ".gradle",
+}
+
+
+def find_marker_projects(roots: list[Path], markers: set[str], *, max_depth: int = 6) -> list[Path]:
+    """Directories containing one of `markers` (package.json, Cargo.toml, ...),
+    without ever descending into an already-claimed artifact directory — so a
+    nested copy of node_modules inside another node_modules, or a vendored
+    package.json inside node_modules, is never matched as its own project."""
+    found: list[Path] = []
+    for root in roots:
+        _walk_for_markers(root, markers, max_depth, found)
+    return found
+
+
+def _walk_for_markers(dir_path: Path, markers: set[str], depth_left: int, found: list[Path]) -> None:
+    if depth_left < 0:
+        return
+    try:
+        names = {e.name for e in os.scandir(dir_path)}
+    except OSError:
+        return
+    if markers & names:
+        found.append(dir_path)
+    try:
+        with os.scandir(dir_path) as it:
+            for entry in it:
+                if not entry.is_dir(follow_symlinks=False):
+                    continue
+                if entry.name in SKIP_DESCEND_NAMES or entry.name.startswith("."):
+                    continue
+                _walk_for_markers(Path(entry.path), markers, depth_left - 1, found)
+    except OSError:
+        return
+
+
+@dataclasses.dataclass
+class Candidate:
+    id: str
+    category: str              # human label, e.g. "Xcode DeviceSupport"
+    ecosystem: str              # grouping key, e.g. "xcode", "js", "docker"
+    label: str
+    path: str | None            # filesystem path, or None for identifier-only actions
+    identifier: str | None      # e.g. a simctl runtime UUID, when path doesn't apply
+    risk: str
+    action: str
+    bytes: int
+    reason: str
+    evidence: list[str]
+    regeneration_cost: str
+    command: list[str] | None = None        # for ACTION_COMMAND
+    sidecar_paths: list[str] | None = None
+    blocking_patterns: list[str] | None = None   # ecosystem-scoped process guard regexes
+    fingerprint: dict[str, int] | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return dataclasses.asdict(self)
+
+
+def make_candidate(
+    *,
+    id: str,
+    category: str,
+    ecosystem: str,
+    label: str,
+    path: Path | None,
+    risk: str,
+    action: str,
+    reason: str,
+    evidence: list[str],
+    regeneration_cost: str,
+    identifier: str | None = None,
+    command: list[str] | None = None,
+    sidecar_paths: list[Path] | None = None,
+    blocking_patterns: list[str] | None = None,
+    bytes_override: int | None = None,
+) -> Candidate:
+    size = bytes_override if bytes_override is not None else (directory_size(path) if path else 0)
+    fp = path_fingerprint(path) if path else None
+    return Candidate(
+        id=id,
+        category=category,
+        ecosystem=ecosystem,
+        label=label,
+        path=str(path) if path else None,
+        identifier=identifier,
+        risk=risk,
+        action=action,
+        bytes=size,
+        reason=reason,
+        evidence=evidence,
+        regeneration_cost=regeneration_cost,
+        command=command,
+        sidecar_paths=[str(p) for p in sidecar_paths] if sidecar_paths else None,
+        blocking_patterns=blocking_patterns,
+        fingerprint=fp,
+    )
+
+
+class CandidateGone(Exception):
+    pass
+
+
+class CandidateChanged(Exception):
+    pass
+
+
+class CandidateBusy(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Process guard
+# ---------------------------------------------------------------------------
+
+def _process_table() -> list[tuple[int, int, str, str]]:
+    """[(pid, ppid, comm, args), ...] via one `ps` call."""
+    result = run(["ps", "-axo", "pid=,ppid=,comm=,args="])
+    rows: list[tuple[int, int, str, str]] = []
+    for line in result.stdout.splitlines():
+        parts = line.strip().split(None, 3)
+        if len(parts) < 3:
+            continue
+        try:
+            pid = int(parts[0])
+            ppid = int(parts[1])
+        except ValueError:
+            continue
+        comm = parts[2]
+        args = parts[3] if len(parts) > 3 else comm
+        rows.append((pid, ppid, comm, args))
+    return rows
+
+
+def _ancestor_pids(table: list[tuple[int, int, str, str]]) -> set[int]:
+    by_pid = {pid: ppid for pid, ppid, _, _ in table}
+    ancestors: set[int] = set()
+    pid = os.getpid()
+    seen = set()
+    while pid and pid not in seen and pid > 0:
+        seen.add(pid)
+        ancestors.add(pid)
+        pid = by_pid.get(pid, 0)
+    return ancestors
+
+
+_SELF_SIGNATURE_MARKERS = ("shell-snapshots", "_core.py", "dev_disk_cleanup.py")
+
+
+def blocking_processes(patterns: Iterable[str]) -> list[str]:
+    """Processes whose comm or full argv matches one of `patterns` (already
+    anchored regexes), excluding this process, every one of its ancestors,
+    and anything that looks like the harness's own invocation of us."""
+    compiled = [re.compile(p) for p in patterns]
+    if not compiled:
+        return []
+    table = _process_table()
+    ancestors = _ancestor_pids(table)
+    hits: list[str] = []
+    for pid, _ppid, comm, args in table:
+        if pid in ancestors:
+            continue
+        if any(marker in args for marker in _SELF_SIGNATURE_MARKERS):
+            continue
+        target = comm if any(p.search(comm) for p in compiled) else args
+        if any(p.search(target) for p in compiled):
+            hits.append(f"{pid}  {args[:160]}")
+    return hits
+
+
+def process_uses_path(path: Path) -> bool:
+    try:
+        result = run(["lsof", "-Fp", "+D", str(path)], timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and bool(result.stdout.strip())
+
+
+# ---------------------------------------------------------------------------
+# Trash
+# ---------------------------------------------------------------------------
+
+def volume_trash_root(path: Path, home: Path) -> Path:
+    path_dev = path.lstat().st_dev
+    if path_dev == home.lstat().st_dev:
+        return home / ".Trash"
+    mount = path
+    while mount.parent != mount and mount.parent.lstat().st_dev == path_dev:
+        mount = mount.parent
+    return mount / ".Trashes" / str(os.getuid())
+
+
+def mount_point(path: Path) -> Path:
+    dev = path.lstat().st_dev
+    cur = path if path.is_dir() else path.parent
+    while cur.parent != cur and cur.parent.lstat().st_dev == dev:
+        cur = cur.parent
+    return cur
+
+
+def unique_trash_destination(trash_root: Path, name: str) -> Path:
+    """A destination path under trash_root that does not currently exist.
+    Never returns a name that collides with something already there, so a
+    later shutil.move can never silently nest one item inside another."""
+    candidate = trash_root / name
+    if not candidate.exists():
+        return candidate
+    stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    i = 1
+    while True:
+        candidate = trash_root / f"{name}-{stamp}-{i}"
+        if not candidate.exists():
+            return candidate
+        i += 1
+
+
+def trash(path: Path, home: Path) -> Path:
+    """Move path into the Trash of its own volume with a plain rename.
+
+    Never uses shutil.move: when a rename fails it falls back to copy + rmtree,
+    which on a folder macOS protects (e.g. ~/Library/Logs) deletes the contents
+    and then crashes trying to remove the folder itself. Instead, a folder that
+    cannot be moved has its contents moved one by one into a new Trash folder,
+    and the folder itself is left in place, empty."""
+    trash_root = volume_trash_root(path, home)
+    trash_root.mkdir(parents=True, exist_ok=True)
+    destination = unique_trash_destination(trash_root, path.name)
+    try:
+        os.rename(path, destination)
+        return destination
+    except PermissionError:
+        if path.is_symlink() or not path.is_dir():
+            raise
+    destination.mkdir()
+    for child in sorted(path.iterdir()):
+        os.rename(child, destination / child.name)
+    return destination
+
+
+# ---------------------------------------------------------------------------
+# Apply
+# ---------------------------------------------------------------------------
+
+def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irreversible: str | None) -> dict[str, Any]:
+    if confirm != CONFIRM_PHRASE:
+        raise RuntimeError("Explicit confirmation is required: the agent must show the itemized audit first.")
+    requested = list(dict.fromkeys(ids))
+    if not requested:
+        raise RuntimeError("At least one exact candidate ID is required.")
+
+    payload = json.loads(audit_path.read_text())
+    by_id = {c["id"]: c for c in payload.get("candidates", [])}
+
+    unknown = [i for i in requested if i not in by_id]
+    selected = [by_id[i] for i in requested if i in by_id]
+
+    irreversible_ids = [c["id"] for c in selected if c["risk"] == IRREVERSIBLE]
+    if irreversible_ids and confirm_irreversible != CONFIRM_IRREVERSIBLE_PHRASE:
+        raise RuntimeError(
+            "Irreversible candidates were included (" + ", ".join(irreversible_ids) + ") "
+            "without separate irreversible-deletion confirmation. Drop them from this call "
+            "or pass --confirm-irreversible with explicit approval for exactly those IDs."
+        )
+
+    home = Path.home()
+    volumes: set[Path] = set()
+    for c in selected:
+        if c.get("path"):
+            p = Path(c["path"])
+            if p.exists():
+                volumes.add(mount_point(p))
+    if not volumes:
+        volumes.add(home)
+    before = {str(v): shutil.disk_usage(v).free for v in volumes}
+
+    results: list[dict[str, Any]] = []
+    for item_id in unknown:
+        results.append({"id": item_id, "result": "skipped", "reason": "unknown candidate id"})
+
+    all_patterns = {p for c in selected for p in (c.get("blocking_patterns") or [])}
+    busy = blocking_processes(all_patterns) if all_patterns else []
+
+    for c in selected:
+        try:
+            if c["risk"] in NEVER_MUTATE_RISKS:
+                raise CandidateBusy(f"risk '{c['risk']}' is never mutated by this tool")
+            if c["action"] == ACTION_REPORT_ONLY:
+                raise CandidateBusy("report-only candidates cannot be applied")
+            item_patterns = set(c.get("blocking_patterns") or [])
+            if item_patterns and busy and item_patterns & {p for p in all_patterns}:
+                relevant_busy = blocking_processes(item_patterns)
+                if relevant_busy:
+                    raise CandidateBusy("blocking process(es): " + "; ".join(relevant_busy[:5]))
+
+            if c.get("path"):
+                p = Path(c["path"])
+                validate_fingerprint(p, c.get("fingerprint"))
+                if process_uses_path(p):
+                    raise CandidateBusy(f"a running process has {p} open")
+
+            if c["action"] == ACTION_TRASH:
+                p = Path(c["path"])
+                moved = [str(trash(p, home))]
+                for sidecar in c.get("sidecar_paths") or []:
+                    sp = Path(sidecar)
+                    if sp.exists() and not sp.is_symlink():
+                        moved.append(str(trash(sp, home)))
+                results.append({"id": c["id"], "result": "moved-to-trash", "paths": moved})
+
+            elif c["action"] == ACTION_COMMAND:
+                cmd = c.get("command")
+                if not cmd:
+                    raise RuntimeError("no command recorded for this candidate")
+                proc = run(cmd, timeout=600)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"command exited {proc.returncode}: {proc.stderr.strip()[:300]}")
+                results.append({"id": c["id"], "result": "command-run", "command": cmd, "stdout_tail": proc.stdout.strip()[-500:]})
+
+            elif c["action"] == ACTION_SIMCTL_RUNTIME_DELETE:
+                proc = run(["xcrun", "simctl", "runtime", "delete", c["identifier"]], timeout=180)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"simctl runtime delete failed: {proc.stderr.strip()[:300]}")
+                results.append({"id": c["id"], "result": "runtime-deleted-by-simctl"})
+
+            elif c["action"] == ACTION_SIMCTL_DEVICE_DELETE:
+                proc = run(["xcrun", "simctl", "delete", c["identifier"]], timeout=180)
+                if proc.returncode != 0:
+                    raise RuntimeError(f"simctl delete failed: {proc.stderr.strip()[:300]}")
+                results.append({"id": c["id"], "result": "device-deleted-by-simctl"})
+
+            else:
+                raise RuntimeError(f"unsupported action: {c['action']}")
+
+        except (CandidateGone, CandidateChanged, CandidateBusy, RuntimeError, OSError) as exc:
+            results.append({"id": c["id"], "result": "skipped", "reason": str(exc)})
+
+    after = {str(v): shutil.disk_usage(v).free for v in volumes}
+    by_volume = [
+        {
+            "volume": v,
+            "free_bytes_before": before[v],
+            "free_bytes_after": after[v],
+            "immediate_reclaimed_bytes": max(0, after[v] - before[v]),
+        }
+        for v in before
+    ]
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "applied_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "results": results,
+        "by_volume": by_volume,
+        "note": (
+            "Items moved to Trash do not reclaim blocks until Trash is emptied; "
+            "external-volume items sit in that volume's own .Trashes. A command-based "
+            "clean (run-command) may already have reclaimed space by the time this ran. "
+            "Sizes are not additive on APFS: compare the free-space delta, not the sum "
+            "of candidate bytes."
+        ),
+    }
+
+
+def remove_user_data_path(audit_path: Path, literal_path: str, *, confirm: str) -> dict[str, Any]:
+    """The one and only way this tool ever touches a userdata candidate: a
+    literal path the human typed, matched exactly against the audit's own
+    userdata listing, confirmed with a distinct phrase, moved to Trash (not
+    permanently deleted). Never reachable from the normal --ids apply flow."""
+    if confirm != CONFIRM_USERDATA_PHRASE:
+        raise RuntimeError("This needs the distinct userdata confirmation phrase, not the ordinary one.")
+    target = Path(literal_path)
+    allowed = any(re.search(pat, str(target)) for pat in USERDATA_ALLOWED_ROOT_PATTERNS)
+    if not allowed:
+        raise RuntimeError(f"{target} is not under a recognized user-data root; refusing as a precaution.")
+
+    payload = json.loads(audit_path.read_text())
+    matches = [c for c in payload.get("candidates", []) if c.get("risk") == USERDATA and c.get("path") == str(target)]
+    if not matches:
+        raise RuntimeError(f"{target} was not listed as a user-data item in this audit; re-run the audit first.")
+
+    validate_fingerprint(target, matches[0].get("fingerprint"))
+    if process_uses_path(target):
+        raise RuntimeError(f"a running process has {target} open")
+    destination = trash(target, Path.home())
+    return {
+        "removed": str(target),
+        "moved_to": str(destination),
+        "note": "Moved to Trash, not permanently deleted. This is the user's own data: "
+                "think once more before emptying Trash.",
+    }
+
+
+# ---------------------------------------------------------------------------
+# Reporting
+# ---------------------------------------------------------------------------
+
+def markdown_report(payload: dict[str, Any]) -> str:
+    lines = [
+        "# Dev disk cleanup audit",
+        "",
+        f"Created: {payload['created_at']}",
+        "",
+        "No cleanup has been performed. Candidate sizes are not additive on APFS "
+        "(clones and snapshots mean `du` can overstate real savings).",
+        "",
+        "| ID | Ecosystem | Category | Risk | Recoverable | Candidate | Action |",
+        "|---|---|---|---:|---:|---|---|",
+    ]
+    candidates = sorted(payload["candidates"], key=lambda c: -c["bytes"])
+    for c in candidates:
+        target = c["path"] or c["identifier"] or ""
+        lines.append(
+            f"| `{c['id']}` | {c['ecosystem']} | {c['category']} | {c['risk']} | "
+            f"{gibibytes(c['bytes'])} GiB | {target} | {c['action']} |"
+        )
+    actionable = sum(c["bytes"] for c in candidates if c["risk"] not in NEVER_MUTATE_RISKS)
+    preserve = sum(c["bytes"] for c in candidates if c["risk"] in NEVER_MUTATE_RISKS)
+    lines += [
+        "",
+        f"Actionable candidate size: **{gibibytes(actionable)} GiB**",
+        f"Preserve/user-data size (never offered for mutation): **{gibibytes(preserve)} GiB**",
+        "",
+        "Review each item's evidence and regeneration cost before approving exact IDs.",
+    ]
+    return "\n".join(lines)
+
+
+def dedupe_by_path(candidates: list[Candidate]) -> list[Candidate]:
+    """Two recognizers can legitimately find the same physical path (a
+    Flutter project's android/.gradle also looks like a plain Gradle
+    project to the JVM recognizer). Keep the first candidate for that path
+    and fold the others' ecosystem names into its evidence instead of
+    listing the same bytes twice."""
+    by_path: dict[str, Candidate] = {}
+    passthrough: list[Candidate] = []
+    order: list[str] = []
+    for cand in candidates:
+        if not cand.path:
+            passthrough.append(cand)
+            continue
+        key = str(Path(cand.path).resolve()) if Path(cand.path).exists() else cand.path
+        if key not in by_path:
+            by_path[key] = cand
+            order.append(key)
+        else:
+            kept = by_path[key]
+            kept.evidence.append(f"Also matched by the {cand.ecosystem} recognizer ({cand.id}).")
+    return [by_path[k] for k in order] + passthrough
+
+
+def build_audit_payload(candidates: list[Candidate], *, host_notes: dict[str, Any]) -> dict[str, Any]:
+    candidates = dedupe_by_path(candidates)
+    cand_dicts = [c.to_dict() for c in candidates]
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "host": host_notes,
+        "candidate_bytes": sum(c["bytes"] for c in cand_dicts),
+        "actionable_bytes": sum(c["bytes"] for c in cand_dicts if c["risk"] not in NEVER_MUTATE_RISKS),
+        "bytes_by_risk": {
+            risk: sum(c["bytes"] for c in cand_dicts if c["risk"] == risk)
+            for risk in {c["risk"] for c in cand_dicts}
+        },
+        "candidates": cand_dicts,
+    }

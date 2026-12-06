@@ -1,0 +1,25 @@
+# Changelog
+
+## 1.0.1 (2026-12-06)
+
+### Fixed
+
+- **Protected folders no longer crash a cleanup.** Moving a folder macOS
+  protects, such as `~/Library/Logs`, used to fall back to copy-and-delete:
+  the contents were deleted, removing the folder itself failed, and the
+  error stopped every later item in the batch. The plugin now only renames.
+  When a folder can't be moved, its contents go to the Trash one by one and
+  the empty folder stays in place.
+- **One failing item no longer stops the batch.** Any file-system error is
+  now reported as a skip for that item, and the remaining items carry on.
+
+### Added
+
+- Unit tests for both fixes (`skills/dev-disk-cleanup/tests/test_trash.py`).
+- Marketplace listing, so the plugin installs with `/plugin install`.
+
+## 1.0.0
+
+- First release: audit-first cleanup for Xcode, Android, Flutter, React
+  Native, web toolchains, Docker, Homebrew, language caches, editors, git
+  and OS junk.

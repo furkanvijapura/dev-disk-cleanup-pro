@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="t d">
+  <title id="t">Example cleanup session</title>
+  <desc id="d">A Claude Code session: the user asks to free disk space, the plugin audits and lists candidates with sizes and risk, the user approves, and items move to Trash.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1020"/>
+      <stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="sh" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="760" fill="#e2e8f0"/>
+  <g filter="url(#sh)">
+    <rect x="40" y="36" width="1120" height="688" rx="14" fill="url(#bg)"/>
+  </g>
+  <!-- window chrome -->
+  <path d="M40 50a14 14 0 0 1 14-14h1092a14 14 0 0 1 14 14v26H40z" fill="#1f2937"/>
+  <circle cx="66" cy="56" r="6" fill="#ef4444"/>
+  <circle cx="86" cy="56" r="6" fill="#f59e0b"/>
+  <circle cx="106" cy="56" r="6" fill="#22c55e"/>
+  <text x="600" y="61" text-anchor="middle" fill="#9ca3af" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14">Claude Code — dev-disk-cleanup</text>
+
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15">
+    <!-- user prompt -->
+    <text x="72" y="114" fill="#a78bfa">&gt;</text>
+    <text x="92" y="114" fill="#f9fafb">My disk is almost full. Clean up my dev machine, projects are in ~/Projects</text>
+
+    <!-- tool step -->
+    <text x="72" y="152" fill="#34d399">●</text>
+    <text x="92" y="152" fill="#e5e7eb">Running read-only audit</text>
+    <text x="320" y="152" fill="#6b7280">dev_disk_cleanup.py audit --scan-root ~/Projects</text>
+    <text x="92" y="176" fill="#6b7280">└ 14 candidates · nothing changed yet</text>
+
+    <!-- table -->
+    <text x="72" y="216" fill="#34d399">●</text>
+    <text x="92" y="216" fill="#e5e7eb">Here is what can go. Nothing is deleted until you approve:</text>
+
+    <g transform="translate(92 236)">
+      <rect width="1036" height="34" rx="6" fill="#1f2937"/>
+      <g fill="#9ca3af" font-size="13">
+        <text x="14" y="22">ITEM</text>
+        <text x="520" y="22">SIZE</text>
+        <text x="620" y="22">RISK</text>
+        <text x="760" y="22">WHY IT IS STALE</text>
+      </g>
+      <g font-size="14">
+        <g transform="translate(0 56)">
+          <text x="14" fill="#f9fafb">Xcode DerivedData (orphaned projects)</text>
+          <text x="520" fill="#fbbf24">18.4 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#064e3b"/><text x="626" fill="#6ee7b7" font-size="12">regenerable</text>
+          <text x="760" fill="#9ca3af">project folders no longer exist</text>
+        </g>
+        <g transform="translate(0 92)">
+          <text x="14" fill="#f9fafb">iOS DeviceSupport 16.x, 17.x</text>
+          <text x="520" fill="#fbbf24">9.7 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#064e3b"/><text x="626" fill="#6ee7b7" font-size="12">regenerable</text>
+          <text x="760" fill="#9ca3af">no device on those versions</text>
+        </g>
+        <g transform="translate(0 128)">
+          <text x="14" fill="#f9fafb">Stale node_modules (3 projects)</text>
+          <text x="520" fill="#fbbf24">6.1 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#064e3b"/><text x="626" fill="#6ee7b7" font-size="12">regenerable</text>
+          <text x="760" fill="#9ca3af">untouched for 120+ days</text>
+        </g>
+        <g transform="translate(0 164)">
+          <text x="14" fill="#f9fafb">Android system images (no AVDs)</text>
+          <text x="520" fill="#fbbf24">4.3 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#78350f"/><text x="630" fill="#fcd34d" font-size="12">expensive</text>
+          <text x="760" fill="#9ca3af">re-download via SDK Manager</text>
+        </g>
+        <g transform="translate(0 200)">
+          <text x="14" fill="#f9fafb">Gradle caches, old wrapper versions</text>
+          <text x="520" fill="#fbbf24">3.2 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#064e3b"/><text x="626" fill="#6ee7b7" font-size="12">regenerable</text>
+          <text x="760" fill="#9ca3af">no project pins them</text>
+        </g>
+        <g transform="translate(0 236)">
+          <text x="14" fill="#6b7280">~/.claude, Ollama models</text>
+          <text x="520" fill="#6b7280">7.9 GiB</text>
+          <rect x="614" y="-15" width="104" height="22" rx="11" fill="#312e81"/><text x="632" fill="#c7d2fe" font-size="12">userdata</text>
+          <text x="760" fill="#6b7280">your own data, never swept</text>
+        </g>
+      </g>
+    </g>
+
+    <!-- approval -->
+    <text x="72" y="534" fill="#a78bfa">&gt;</text>
+    <text x="92" y="534" fill="#f9fafb">Clean up everything except the Android images</text>
+
+    <text x="72" y="572" fill="#34d399">●</text>
+    <text x="92" y="572" fill="#e5e7eb">Applying 4 approved items</text>
+    <text x="342" y="572" fill="#6b7280">apply --ids … --confirm I_APPROVED_THE_SELECTED_ITEMS</text>
+    <text x="92" y="596" fill="#6b7280">├ moved to Trash  DerivedData · DeviceSupport · node_modules · Gradle</text>
+    <text x="92" y="618" fill="#6b7280">└ skipped         none</text>
+
+    <text x="72" y="656" fill="#34d399">●</text>
+    <text x="92" y="656" fill="#e5e7eb">37.4 GiB is in the Trash. Empty it to get the space back?</text>
+    <text x="92" y="680" fill="#6b7280">(emptying is permanent, so it needs its own yes)</text>
+  </g>
+</svg>
