@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-10b981"></a>
-  <img alt="Version 1.0.1" src="https://img.shields.io/badge/version-1.0.1-6366f1">
+  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-6366f1">
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-0f172a">
-  <img alt="Claude Code plugin" src="https://img.shields.io/badge/Claude%20Code-plugin-d97757">
+  <img alt="Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Gemini%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-d97757">
 </p>
 
-**dev-disk-cleanup-pro** is a [Claude Code](https://claude.com/claude-code) plugin that finds what is eating your disk on a developer machine and cleans it up safely. Ask Claude to "clean up my disk" and it runs a read-only audit first, shows you every item with its size, risk and the reason it's stale, and only touches the items you approve. Approved items go to the Trash, so you can still change your mind until you empty it.
+**dev-disk-cleanup-pro** is an agent skill that finds what is eating your disk on a developer machine and cleans it up safely. It works in Claude Code, OpenAI Codex, Cursor, Gemini CLI, Google Antigravity and GitHub Copilot. Ask your agent to "clean up my disk" and it runs a read-only audit first, shows you every item with its size, risk and the reason it's stale, and only touches the items you approve. Approved items go to the Trash, so you can still change your mind until you empty it.
 
 <p align="center">
   <img src="assets/example-session.svg" alt="Example session: audit, approve, move to Trash" width="90%">
@@ -20,6 +20,7 @@
 - [What it cleans](#what-it-cleans)
 - [Safety](#safety)
 - [Installation](#installation)
+- [Use with other AI agents](#use-with-other-ai-agents)
 - [Usage](#usage)
 - [Example](#example)
 - [Running it without Claude](#running-it-without-claude)
@@ -58,10 +59,10 @@ The full rules are in [`safety-model.md`](plugins/dev-disk-cleanup-pro/skills/de
 **Requirements**
 
 - macOS. The Trash handling and Xcode / simulator support are macOS-specific. Linux is untested.
-- [Claude Code](https://claude.com/claude-code).
+- One of: [Claude Code](https://claude.com/claude-code), [OpenAI Codex](https://developers.openai.com/codex), [Cursor](https://cursor.com), [Gemini CLI](https://geminicli.com), [Google Antigravity](https://antigravity.google), or [GitHub Copilot](https://github.com/features/copilot) (agent mode or CLI).
 - Python 3.9 or later. The plugin uses the system Python at `/usr/bin/python3`, which comes with the Xcode Command Line Tools (`xcode-select --install`). It has no third-party dependencies.
 
-### Option 1: install from the marketplace (recommended)
+### Claude Code: install from the marketplace (recommended)
 
 Inside Claude Code:
 
@@ -82,25 +83,66 @@ claude plugin install dev-disk-cleanup-pro@dev-disk-cleanup-pro
 
 Restart Claude Code (or start a new session) so the skill loads.
 
-### Option 2: install the skill by hand
+### Any agent: the installer
 
 ```bash
 git clone https://github.com/furkanvijapura/dev-disk-cleanup-pro.git
 ```
 
 ```bash
-cp -R dev-disk-cleanup-pro/plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup ~/.claude/skills/
+cd dev-disk-cleanup-pro && ./install.sh
 ```
 
-Claude Code loads skills from `~/.claude/skills` automatically in new sessions.
+The installer finds the agents on your machine and copies the skill into each one's skills folder. See [Use with other AI agents](#use-with-other-ai-agents) for the options.
 
 ### Check that it's installed
 
-Start a new Claude Code session and ask:
+Start a new session in your agent and ask:
 
 ```text
 What can the dev-disk-cleanup skill do?
 ```
+
+## Use with other AI agents
+
+The plugin is built on the open [Agent Skills](https://agentskills.io) format: one folder with a `SKILL.md` file, plus the scripts it runs. Claude Code, Codex, Cursor, Gemini CLI, Antigravity and Copilot all read that format, so the same skill works in each. Only the folder they load it from differs.
+
+| Agent | Skills folder the installer uses | How to trigger it |
+|---|---|---|
+| **Claude Code** | `~/.claude/skills/` (or install as a plugin, above) | Ask in plain language |
+| **OpenAI Codex** | `~/.agents/skills/` | Ask in plain language, or type `$dev-disk-cleanup` |
+| **Cursor** | `~/.cursor/skills/` | Ask in Agent mode |
+| **Gemini CLI** | `~/.agents/skills/` (shared with Codex) | Ask in plain language |
+| **Google Antigravity** | `~/.gemini/config/skills/` (app and CLI) | Ask in the agent panel |
+| **GitHub Copilot** | `~/.copilot/skills/` | Ask in agent mode or Copilot CLI |
+
+**Installer options**
+
+```bash
+./install.sh --list                     # supported agents, and which are on this machine
+./install.sh --tool codex,cursor        # only these agents
+./install.sh --all                      # every supported agent
+./install.sh --link                     # symlink instead of copy, so a git pull updates it
+./install.sh --dry-run                  # show what would happen
+./install.sh --uninstall                # remove what the installer added
+```
+
+The installer only writes a folder named `dev-disk-cleanup`, and it won't replace one it didn't create. To update, `git pull` and run it again.
+
+**Gemini CLI alternative.** Gemini CLI can install the skill straight from GitHub:
+
+```bash
+gemini skills install https://github.com/furkanvijapura/dev-disk-cleanup-pro.git --path plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup --consent
+```
+
+**Project-only install.** To use the skill in one project rather than everywhere, copy `plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup` into that project's `.agents/skills/` (Codex, Gemini CLI, Antigravity), `.cursor/skills/` (Cursor) or `.github/skills/` (Copilot).
+
+**Good to know**
+
+- Restart the agent, or start a new session, after installing.
+- Some agents read more than one folder. Cursor and Copilot also read `~/.claude/skills`, so if you install for Claude Code too you may see the skill listed twice. That's harmless.
+- Agents that ask before running shell commands will ask before the audit. The audit only reads, so it's safe to approve. Approve the `apply` step only for the items you chose.
+- The skill is developed and tested in Claude Code. The other agents load it from their documented skills folders; if something behaves differently in yours, please [open an issue](https://github.com/furkanvijapura/dev-disk-cleanup-pro/issues).
 
 ## Usage
 
@@ -145,7 +187,7 @@ Read `.dev-disk-cleanup-audit/report.md`, then apply only the IDs you want:
   --output .dev-disk-cleanup-audit/cleanup-result.json
 ```
 
-If you installed through the marketplace, the scripts are inside Claude Code's plugin folder rather than `~/.claude/skills`. The paths in this repo are under `plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup/scripts/`.
+Replace `~/.claude/skills/dev-disk-cleanup` with your agent's skills folder from the table above. If you installed through the Claude Code marketplace, the scripts are inside Claude Code's plugin folder instead. The paths in this repo are under `plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup/scripts/`.
 
 ## Updating and uninstalling
 
@@ -161,16 +203,18 @@ claude plugin update dev-disk-cleanup-pro@dev-disk-cleanup-pro
 claude plugin uninstall dev-disk-cleanup-pro@dev-disk-cleanup-pro
 ```
 
-If you installed the skill by hand, delete `~/.claude/skills/dev-disk-cleanup` to remove it.
+If you used the installer, `git pull` and run `./install.sh` again to update, or `./install.sh --uninstall` to remove it.
 
 ## Development
 
 ```text
-.claude-plugin/marketplace.json          marketplace listing
+.claude-plugin/marketplace.json          Claude Code marketplace listing
+install.sh                               installer for every supported agent
 plugins/dev-disk-cleanup-pro/
   .claude-plugin/plugin.json             plugin manifest
   skills/dev-disk-cleanup/
-    SKILL.md                             instructions Claude follows
+    SKILL.md                             instructions the agent follows
+    agents/openai.yaml                   optional Codex display metadata
     references/                          per-area guidance and the safety model
     scripts/                             audit / apply engine (stdlib only)
     tests/                               unit tests

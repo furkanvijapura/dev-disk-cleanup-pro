@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0 (2026-12-06)
+
+### Added
+
+- **Works in more agents.** The same skill now installs into OpenAI Codex,
+  Cursor, Gemini CLI, Google Antigravity and GitHub Copilot, as well as
+  Claude Code. `install.sh` finds the agents on your machine and copies the
+  skill into each one's skills folder, with `--tool`, `--all`, `--link`,
+  `--dry-run`, `--list` and `--uninstall` options. It never replaces a
+  folder it didn't create.
+- `agents/openai.yaml` with display metadata for Codex.
+
+### Changed
+
+- `SKILL.md` explains `${SKILL_DIR}` for agents that don't fill it in, and
+  falls back to plain paths where an agent can't show `file://` links.
+
 ## 1.0.1 (2026-12-06)
 
 ### Fixed

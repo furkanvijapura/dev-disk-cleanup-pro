@@ -1,0 +1,9 @@
+# Optional metadata read by OpenAI Codex and the ChatGPT desktop app.
+# Other agents ignore this file.
+interface:
+  display_name: "Dev Disk Cleanup"
+  short_description: "Audit-first cleanup of Xcode, Android, Node, Docker and other developer caches"
+  brand_color: "#10B981"
+  default_prompt: "My disk is getting full. Audit my developer caches and show me what can be cleaned up."
+policy:
+  allow_implicit_invocation: true

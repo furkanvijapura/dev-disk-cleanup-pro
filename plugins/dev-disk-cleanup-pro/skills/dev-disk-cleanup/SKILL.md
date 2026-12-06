@@ -96,6 +96,13 @@ no matter how the request is phrased.
 
 ### 2. Run the read-only audit
 
+`${SKILL_DIR}` in the commands below means the folder that contains this
+`SKILL.md`. Claude Code fills it in; in other agents (Codex, Cursor,
+Gemini CLI, Antigravity, Copilot) substitute that folder's absolute path
+yourself, for example `~/.agents/skills/dev-disk-cleanup`. If your agent
+asks before running shell commands, the audit is safe to approve: it only
+reads.
+
 ```bash
 /usr/bin/python3 "${SKILL_DIR}/scripts/dev_disk_cleanup.py" audit \
   --output-dir .dev-disk-cleanup-audit \
@@ -154,7 +161,7 @@ Two blind spots worth checking by hand every time:
 
 Sort by recoverable GiB, one subheading per category (even a small one —
 a category folded into a trailing paragraph gets overlooked and can't be
-meaningfully approved). For each item show: a clickable `file://` path (or
+meaningfully approved). For each item show: a clickable `file://` path where your agent renders links, a plain path otherwise (or
 the identifier for a `simctl`-only candidate), size, risk, a one-line "why
 this is stale" phrase carried from the audit's own evidence, what has to
 be rebuilt/re-downloaded, and the action. Hide individual items under
