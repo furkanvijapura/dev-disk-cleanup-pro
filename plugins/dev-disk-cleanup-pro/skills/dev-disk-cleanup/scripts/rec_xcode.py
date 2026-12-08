@@ -98,10 +98,10 @@ def _derived_data(dd: Path) -> list[c.Candidate]:
         if not entry.is_dir() or entry.name in SKIP_DD:
             continue
         info = entry / "info.plist"
-        # info.plist holds a date, which `read_plist` (plutil -convert json) can't read
-        workspace = c.read_plist_value(info, "WorkspacePath") if info.exists() else None
+        plist = c.read_plist(info) if info.exists() else None
+        workspace = (plist or {}).get("WorkspacePath")
         if workspace and Path(workspace).exists():
-            out.append(_derived_stale(entry, info, workspace))
+            out.append(_derived_stale(entry, plist, workspace))
             continue
         age = c.days_since(c.newest_mtime(entry))
         if workspace:
@@ -125,10 +125,10 @@ def _derived_data(dd: Path) -> list[c.Candidate]:
     return out
 
 
-def _derived_stale(entry: Path, info: Path, workspace: str) -> c.Candidate:
+def _derived_stale(entry: Path, plist: dict[str, Any], workspace: str) -> c.Candidate:
     """DerivedData for a workspace that still exists: offered once Xcode hasn't
     used it for STALE_DERIVED_DAYS, otherwise shown as report-only."""
-    last_accessed = c.read_plist_value(info, "LastAccessedDate")
+    last_accessed = plist.get("LastAccessedDate")
     accessed_ts = c.parse_iso_timestamp(last_accessed)
     if accessed_ts is not None:
         age = c.days_since(accessed_ts)

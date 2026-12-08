@@ -47,10 +47,11 @@ future edit could silently reintroduce:
    so "27.0.1" sorted after "27.2.1" wrongly looked newer. `parse_version()`
    and `newest_per_group()` compare numeric tuples.
 
-7. `plutil -convert json` refuses any plist holding a date, which every
-   DerivedData `info.plist` does (`LastAccessedDate`), so the DerivedData
-   scan silently saw no metadata at all. `read_plist_value()` reads one key
-   with `plutil -extract <key> raw`, which handles dates (as ISO 8601).
+7. `plutil -convert json` refuses any plist holding a date or raw data,
+   which every DerivedData `info.plist` (`LastAccessedDate`) and every
+   `.xcarchive` `Info.plist` (`CreationDate`) does, so both scans silently
+   saw nothing. `read_plist()` now falls back to plutil's XML output with
+   those values turned into plain strings, and plutil still does all parsing.
 
 8. A parent and child path (`~/Library/Logs` and `~/Library/Logs/CoreSimulator`)
    used to be listed with the child's bytes counted twice, and the parent's
@@ -235,36 +236,40 @@ def newest_per_group(items: list[Any], *, key: Callable[[Any], str], group: Call
     return best
 
 
+_PLIST_DATE_RE = re.compile(r"<date>([^<]*)</date>")
+_PLIST_DATA_RE = re.compile(r"<data>([^<]*)</data>")
+
+
 def read_plist(path: Path) -> dict[str, Any] | None:
-    """Read a plist as JSON via `plutil`, never through Python's plistlib/pyexpat."""
+    """Read a plist as JSON via `plutil`, never through Python's plistlib/pyexpat.
+
+    JSON has no date or data type, so plutil refuses plists holding either.
+    For those, plutil's XML output is passed back through plutil with each
+    `<date>`/`<data>` value turned into a `<string>`: dates come back as ISO
+    8601 text ("2026-11-30T19:21:00Z"), data as its base64 text."""
     try:
         result = run(["/usr/bin/plutil", "-convert", "json", "-o", "-", str(path)])
+        if result.returncode != 0:
+            xml = run(["/usr/bin/plutil", "-convert", "xml1", "-o", "-", str(path)])
+            if xml.returncode != 0:
+                return None
+            text = _PLIST_DATE_RE.sub(r"<string>\1</string>", xml.stdout)
+            text = _PLIST_DATA_RE.sub(lambda m: "<string>" + "".join(m.group(1).split()) + "</string>", text)
+            result = run(["/usr/bin/plutil", "-convert", "json", "-o", "-", "-"], input_text=text)
     except (OSError, subprocess.SubprocessError):
         return None
     if result.returncode != 0 or not result.stdout.strip():
         return None
     try:
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout)
     except json.JSONDecodeError:
         return None
-
-
-def read_plist_value(path: Path, key: str) -> str | None:
-    """One top-level value as text via `plutil -extract <key> raw`. Unlike
-    `read_plist`, this works on plists that hold dates (returned as ISO 8601)."""
-    try:
-        result = run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", str(path)])
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    value = result.stdout.strip()
-    return value or None
+    return data if isinstance(data, dict) else None
 
 
 def parse_iso_timestamp(value: str | None) -> float | None:
-    """Epoch seconds from plutil's ISO 8601 output ("2026-11-30T19:21:00Z")."""
-    if not value:
+    """Epoch seconds from a plist date as `read_plist` returns it ("2026-11-30T19:21:00Z")."""
+    if not isinstance(value, str) or not value:
         return None
     try:
         # Python 3.9 (the macOS system Python) doesn't accept a trailing "Z".
