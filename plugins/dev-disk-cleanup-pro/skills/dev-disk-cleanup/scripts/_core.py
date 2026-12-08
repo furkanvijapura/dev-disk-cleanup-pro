@@ -46,6 +46,11 @@ future edit could silently reintroduce:
 6. "Newest" was compared by folder-name string, not by parsed version,
    so "27.0.1" sorted after "27.2.1" wrongly looked newer. `parse_version()`
    and `newest_per_group()` compare numeric tuples.
+
+7. `plutil -convert json` refuses any plist holding a date, which every
+   DerivedData `info.plist` does (`LastAccessedDate`), so the DerivedData
+   scan silently saw no metadata at all. `read_plist_value()` reads one key
+   with `plutil -extract <key> raw`, which handles dates (as ISO 8601).
 """
 
 from __future__ import annotations
@@ -236,6 +241,19 @@ def read_plist(path: Path) -> dict[str, Any] | None:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
         return None
+
+
+def read_plist_value(path: Path, key: str) -> str | None:
+    """One top-level value as text via `plutil -extract <key> raw`. Unlike
+    `read_plist`, this works on plists that hold dates (returned as ISO 8601)."""
+    try:
+        result = run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", str(path)])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
 
 
 def git_root(path: Path) -> Path | None:

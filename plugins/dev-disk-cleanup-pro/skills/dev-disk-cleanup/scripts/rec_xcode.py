@@ -78,8 +78,8 @@ def _derived_data(dd: Path) -> list[c.Candidate]:
         if not entry.is_dir() or entry.name in SKIP_DD:
             continue
         info = entry / "info.plist"
-        plist = c.read_plist(info) if info.exists() else None
-        workspace = (plist or {}).get("WorkspacePath")
+        # info.plist holds a date, which `read_plist` (plutil -convert json) can't read
+        workspace = c.read_plist_value(info, "WorkspacePath") if info.exists() else None
         age = c.days_since(c.newest_mtime(entry))
         if workspace and not Path(workspace).exists():
             out.append(c.make_candidate(
