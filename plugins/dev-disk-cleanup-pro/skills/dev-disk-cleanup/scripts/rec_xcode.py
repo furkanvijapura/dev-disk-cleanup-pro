@@ -1,6 +1,6 @@
 """Xcode / iOS toolchain recognizers: DerivedData, DeviceSupport, simulator
 runtimes and devices, XCTestDevices, SwiftPM/CocoaPods/Carthage caches,
-orphaned archives, Xcode's own documentation and build caches."""
+CoreSimulator caches and logs, orphaned archives."""
 
 from __future__ import annotations
 
@@ -13,7 +13,12 @@ import _core as c
 
 XCODEBUILD_BLOCKERS = [r"\bxcodebuild\b", r"Xcode\.app/Contents/MacOS/Xcode$", r"Simulator\.app/Contents/MacOS/Simulator$", r"\bxctest\b"]
 
+SIMULATOR_BLOCKERS = [r"Simulator\.app/Contents/MacOS/Simulator$"]
+
 SKIP_DD = {"ModuleCache.noindex", "SDKStatCaches.noindex", "SymbolCache.noindex", "CompilationCache.noindex"}
+
+# DerivedData for a project that still exists is offered once Xcode hasn't used it for this long.
+STALE_DERIVED_DAYS = 14
 
 
 def inspect(home: Path, scan_roots: list[Path]) -> list[c.Candidate]:
@@ -68,6 +73,21 @@ def inspect(home: Path, scan_roots: list[Path]) -> list[c.Candidate]:
             regeneration_cost="Slower first boot of each simulator afterward.",
             blocking_patterns=XCODEBUILD_BLOCKERS,
         ))
+    coresim_logs = home / "Library/Logs/CoreSimulator"
+    if coresim_logs.is_dir():
+        service_log = coresim_logs / "CoreSimulator.log"
+        out.append(c.make_candidate(
+            id="xcode:coresimulator-logs", category="CoreSimulator logs", ecosystem="xcode",
+            label="Simulator service and per-device logs", path=coresim_logs, risk=c.REGENERABLE,
+            action=c.ACTION_TRASH, reason="Past logs from the simulator service and each simulator device; new ones are written as simulators run.",
+            evidence=[
+                "CoreSimulatorService keeps CoreSimulator.log open even with every simulator shut down. "
+                "When that is the only open file, it stays in place and everything else moves.",
+            ],
+            regeneration_cost="None. Only old simulator logs are lost.",
+            keep_if_open=[service_log],
+            blocking_patterns=SIMULATOR_BLOCKERS,
+        ))
     out += _archives(home)
     return out
 
@@ -80,8 +100,11 @@ def _derived_data(dd: Path) -> list[c.Candidate]:
         info = entry / "info.plist"
         # info.plist holds a date, which `read_plist` (plutil -convert json) can't read
         workspace = c.read_plist_value(info, "WorkspacePath") if info.exists() else None
+        if workspace and Path(workspace).exists():
+            out.append(_derived_stale(entry, info, workspace))
+            continue
         age = c.days_since(c.newest_mtime(entry))
-        if workspace and not Path(workspace).exists():
+        if workspace:
             out.append(c.make_candidate(
                 id=f"xcode:derived-missing:{entry.name}", category="Orphaned DerivedData", ecosystem="xcode",
                 label=f"DerivedData for missing workspace", path=entry, risk=c.REGENERABLE,
@@ -100,6 +123,38 @@ def _derived_data(dd: Path) -> list[c.Candidate]:
                 blocking_patterns=XCODEBUILD_BLOCKERS,
             ))
     return out
+
+
+def _derived_stale(entry: Path, info: Path, workspace: str) -> c.Candidate:
+    """DerivedData for a workspace that still exists: offered once Xcode hasn't
+    used it for STALE_DERIVED_DAYS, otherwise shown as report-only."""
+    last_accessed = c.read_plist_value(info, "LastAccessedDate")
+    accessed_ts = c.parse_iso_timestamp(last_accessed)
+    if accessed_ts is not None:
+        age = c.days_since(accessed_ts)
+        age_source = f"Xcode last used it: {last_accessed} (LastAccessedDate in info.plist)"
+    else:
+        age = c.days_since(c.newest_mtime(entry))
+        age_source = "No LastAccessedDate in info.plist; age comes from the newest file in the folder"
+    evidence = [f"Recorded workspace: {workspace}", age_source]
+    common = dict(
+        id=f"xcode:derived-stale:{entry.name}", ecosystem="xcode",
+        label=f"DerivedData for {Path(workspace).name} in {Path(workspace).parent}", path=entry,
+        regeneration_cost="One full rebuild, plus indexing and package resolution, the next time the project is opened.",
+    )
+    if age is not None and age >= STALE_DERIVED_DAYS:
+        return c.make_candidate(
+            **common, category="Stale DerivedData", risk=c.REGENERABLE, action=c.ACTION_TRASH,
+            reason=f"Workspace still exists but its build data is unchanged for {age} days.",
+            evidence=evidence, blocking_patterns=XCODEBUILD_BLOCKERS,
+        )
+    when = f"{age} days ago" if age is not None else "at an unknown time"
+    return c.make_candidate(
+        **common, category="Recent DerivedData", risk=c.PRESERVE, action=c.ACTION_REPORT_ONLY,
+        reason=f"Workspace still exists and Xcode used this build data {when}; "
+               f"offered only after {STALE_DERIVED_DAYS} days unused.",
+        evidence=evidence,
+    )
 
 
 _MODEL_PREFIX_RE = re.compile(r"^(\S+)\s+(.+)$")

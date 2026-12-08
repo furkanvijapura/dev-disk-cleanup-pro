@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.2.0 (2026-12-09)
+
+### Added
+
+- **Old build data for projects you still have.** Xcode build data
+  (DerivedData) for a project that still exists is now offered once Xcode
+  hasn't used it for 14 days. Newer build data is still listed so you can
+  see where the space is, but it can't be cleaned.
+- **Simulator logs on their own.** `~/Library/Logs/CoreSimulator` is now its
+  own item. The simulator service keeps one log file open even when every
+  simulator is shut down, so that file stays where it is and everything
+  else goes to the Trash. Before, that one open file blocked the whole
+  folder.
+- Unit tests for both (`tests/test_rec_xcode.py`,
+  `tests/test_leave_in_place.py`).
+
+### Fixed
+
+- **Xcode build data was never found.** The scan couldn't read the date
+  stored in each DerivedData folder's settings file, so it skipped every
+  folder that had one, including build data for deleted projects.
+- **Nested folders no longer count twice.** `~/Library/Logs` used to
+  include the size of folders inside it that are also listed on their own.
+  It now leaves those out of its size and leaves them in place when it is
+  cleaned.
+- **The open-file check is stricter.** It used to miss open files whenever
+  `lsof` also hit an unrelated error, so a folder in use could be moved.
+
 ## 1.1.0 (2026-12-06)
 
 ### Added

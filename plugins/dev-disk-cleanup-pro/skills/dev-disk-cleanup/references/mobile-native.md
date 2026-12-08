@@ -6,6 +6,7 @@
 |---|---|---|---|
 | `xcode:derived-missing:*` | DerivedData whose recorded workspace no longer exists | regenerable | Read from `info.plist`'s `WorkspacePath` via `plutil`, never `plistlib` |
 | `xcode:derived-nometa:*` | DerivedData with no `info.plist` at all | regenerable | Usually a package-only cache from a project that was removed before it ever built |
+| `xcode:derived-stale:*` | DerivedData whose workspace still exists | regenerable at 14+ days unused, otherwise preserve | Age from `info.plist`'s `LastAccessedDate`, else the newest file in the folder; under 14 days it is listed report-only so you can see it but not apply it |
 | `device-support:<platform>:*` | Older-than-newest symbol set per device model | destructive | Grouped by the model token (`iPhone15,5`), ranked by **parsed** version, not folder-name string order — `27.0.1` correctly ranks below `27.2.1` |
 | `runtime-stale:*` | A simulator runtime with zero devices on it and a newer runtime on the same platform | **irreversible** | Deleted only via `xcrun simctl runtime delete`; needs the separate irreversible confirmation |
 | `device-unavailable:*` | A simulator device whose runtime is gone/incompatible | destructive | Deleted via `xcrun simctl delete <udid>`; its app data is gone, not just rebuilt |
@@ -14,7 +15,34 @@
 | `xcode:carthage-cache` | `~/Library/Caches/org.carthage.CarthageKit` | expensive | Carthage's own docs call this safe to delete |
 | `xcode:cocoapods-cache` | `~/Library/Caches/CocoaPods` | expensive | `pod cache clean --all` is the supported equivalent |
 | `xcode:coresimulator-caches` | `~/Library/Developer/CoreSimulator/Caches` | regenerable | Per-runtime dyld shared caches; rebuilt on next boot |
+| `xcode:coresimulator-logs` | `~/Library/Logs/CoreSimulator` | regenerable | Simulator service and per-device logs; `CoreSimulator.log` stays in place if the service has it open (see below) |
 | `archive-orphan:*` | An `.xcarchive` with no `Distributions` record *and* a newer archive of the same app | destructive | **Never** proposed for a distributed archive — see below |
+
+**DerivedData for projects you still have.** The `derived-missing` and
+`derived-nometa` rules only catch build data whose project is gone, so a
+project you simply haven't opened in months keeps several GB of DerivedData
+out of sight. `derived-stale` covers it: once Xcode hasn't used a folder for
+14 days (`STALE_DERIVED_DAYS` in `rec_xcode.py`) it is offered, at the cost
+of one full rebuild, indexing and package resolution the next time the
+project is opened. Newer folders are still listed, as `preserve`, so the
+audit shows where the space is without letting it be applied by accident.
+`info.plist` holds a date, which `plutil -convert json` refuses, so these
+values are read one key at a time with `plutil -extract <key> raw`
+(`read_plist_value` in `_core.py`). Before 1.2.0 that refusal meant no
+DerivedData folder with an `info.plist` was ever offered, not even one
+whose workspace was gone.
+
+**CoreSimulator logs and the open-file guard.** CoreSimulatorService keeps
+`~/Library/Logs/CoreSimulator/CoreSimulator.log` open even when every
+simulator is shut down, so the usual "a process has this folder open"
+check would refuse the whole folder every time. The candidate lists that
+file in `keep_if_open`: when it is the only open file, apply moves
+everything else to the Trash and leaves that one file where it is (the
+result's `left_in_place` says so). Any other open file, such as a booted
+simulator's own log, still skips the candidate. This folder sits inside
+`os:library-logs` (`~/Library/Logs`); the audit takes its bytes out of that
+parent and lists it in the parent's `exclude_paths`, so the same bytes are
+never counted twice and applying the parent leaves this folder alone.
 
 **Archives are not an ordinary cache.** A distributed archive's dSYMs are
 the only thing that can symbolicate a crash report from that exact shipped
@@ -33,7 +61,8 @@ another machine or CI.
 `rec_project_artifacts` recognizer, not here — see its own section below.
 
 Blocking processes for anything Xcode-related: `xcodebuild`, `Xcode.app`,
-`Simulator.app`, `xctest`.
+`Simulator.app`, `xctest`. CoreSimulator logs are blocked only by
+`Simulator.app`; the open-file check covers headless booted simulators.
 
 ## Android / Gradle / Kotlin (`ecosystem: "android"`)
 

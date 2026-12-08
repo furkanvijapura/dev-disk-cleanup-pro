@@ -107,6 +107,18 @@ real multi-project machine rather than one project at a time:
    contents moved into a new Trash folder one by one and is left in place,
    empty, and any `OSError` is now reported as a per-item skip. Covered by
    `tests/test_trash.py`.
+8. **No DerivedData folder with an `info.plist` was ever offered.**
+   `read_plist()` uses `plutil -convert json`, which refuses any plist that
+   holds a date, and every DerivedData `info.plist` holds
+   `LastAccessedDate`. The workspace path came back empty, so neither the
+   missing-workspace rule nor any other matched. Fixed (1.2.0): those keys
+   are read with `read_plist_value()` (`plutil -extract <key> raw`), which
+   handles dates. Covered by `tests/test_rec_xcode.py`.
+9. **The open-file check trusted `lsof`'s exit code.** `lsof +D` exits 1
+   whenever it hits any error during its walk, even after finding and
+   printing open files, so a folder with a file open could pass the check.
+   Fixed (1.2.0): `open_paths_under()` reads the files `lsof` printed and
+   ignores the exit code. Covered by `tests/test_leave_in_place.py`.
 
 A real audit on a 80-project, multi-ecosystem development machine
 (described in this plugin's own commit history) also turned up two
@@ -118,7 +130,11 @@ intentional, lower-severity findings worth knowing about rather than
   plain Gradle project to the JVM recognizer). Rather than suppress one
   recognizer's otherwise-correct logic, `dedupe_by_path` in `_core.py`
   folds the duplicate into one candidate's evidence instead of listing the
-  same bytes under two different IDs.
+  same bytes under two different IDs. A candidate *inside* another one's
+  folder (`~/Library/Logs/CoreSimulator` inside `~/Library/Logs`) is
+  handled by `carve_out_nested`: the parent's size drops by the child's,
+  and the child goes into the parent's `exclude_paths`, which apply leaves
+  in place (and whose open files don't block the parent).
 - **A full-machine audit takes a couple of minutes.** `directory_size`
   walks each candidate tree in pure Python rather than shelling out to
   `du`, which keeps behavior identical across macOS/Linux without parsing
