@@ -32,6 +32,88 @@ def days_ago(n: int) -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=n)
 
 
+def write_binary_plist(path: Path, body: str) -> None:
+    """XML plist body (the inside of the top-level <dict>), saved as a binary plist like Xcode writes."""
+    path.write_text(
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        f'<plist version="1.0"><dict>{body}</dict></plist>\n'
+    )
+    c.run(["/usr/bin/plutil", "-convert", "binary1", str(path)])
+
+
+@unittest.skipUnless(Path("/usr/bin/plutil").exists(), "needs macOS plutil")
+class ReadPlistTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_dates_and_data_come_back_as_text_at_any_depth(self):
+        plist = self.tmp / "Info.plist"
+        write_binary_plist(plist,
+                           "<key>CreationDate</key><date>2026-12-08T19:31:36Z</date>"
+                           "<key>Blob</key><data>aGk=</data>"
+                           "<key>Distributions</key><array><dict>"
+                           "<key>date</key><date>2026-12-09T08:00:00Z</date>"
+                           "</dict></array>"
+                           "<key>Name</key><string>Hello &lt;date&gt;</string>")
+        data = c.read_plist(plist)
+
+        self.assertEqual(data["CreationDate"], "2026-12-08T19:31:36Z")
+        self.assertEqual(data["Blob"], "aGk=")
+        self.assertEqual(data["Distributions"][0]["date"], "2026-12-09T08:00:00Z")
+        self.assertEqual(data["Name"], "Hello <date>")
+        self.assertIsNotNone(c.parse_iso_timestamp(data["CreationDate"]))
+
+    def test_plain_plist_and_missing_file(self):
+        plist = self.tmp / "plain.plist"
+        write_binary_plist(plist, "<key>A</key><integer>2</integer>")
+        self.assertEqual(c.read_plist(plist), {"A": 2})
+        self.assertIsNone(c.read_plist(self.tmp / "nope.plist"))
+
+
+@unittest.skipUnless(Path("/usr/bin/plutil").exists(), "needs macOS plutil")
+class ArchivesTest(unittest.TestCase):
+    """Every real .xcarchive Info.plist holds CreationDate, which used to make every archive unreadable."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.home = self.tmp / "home"
+        self.day = self.home / "Library/Developer/Xcode/Archives/2026-12-01"
+        self.day.mkdir(parents=True)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def archive(self, name, build, distributed=False):
+        arc = self.day / f"{name}.xcarchive"
+        arc.mkdir()
+        dist = ("<key>Distributions</key><array><dict><key>date</key>"
+                "<date>2026-12-02T10:00:00Z</date></dict></array>") if distributed else ""
+        write_binary_plist(arc / "Info.plist",
+                           "<key>ApplicationProperties</key><dict>"
+                           "<key>CFBundleIdentifier</key><string>net.example.app</string>"
+                           f"<key>CFBundleVersion</key><string>{build}</string></dict>"
+                           "<key>ArchiveVersion</key><integer>2</integer>"
+                           f"<key>CreationDate</key><date>2026-12-01T10:00:00Z</date>{dist}")
+        return arc
+
+    def test_older_never_shipped_archive_is_offered(self):
+        self.archive("App 1", "9")
+        self.archive("App 2", "10")
+        self.archive("App 0", "8", distributed=True)
+        ids = {cand.id: cand for cand in rec_xcode._archives(self.home)}
+
+        self.assertEqual(list(ids), ["archive-orphan:2026-12-01:App 1.xcarchive"])
+        self.assertEqual(ids["archive-orphan:2026-12-01:App 1.xcarchive"].risk, c.DESTRUCTIVE)
+
+    def test_a_single_archive_is_never_offered(self):
+        self.archive("App 1", "9")
+        self.assertEqual(rec_xcode._archives(self.home), [])
+
+
 @unittest.skipUnless(Path("/usr/bin/plutil").exists(), "needs macOS plutil")
 class DerivedDataTest(unittest.TestCase):
     def setUp(self):

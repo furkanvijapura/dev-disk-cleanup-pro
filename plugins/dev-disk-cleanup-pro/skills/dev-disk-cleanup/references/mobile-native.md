@@ -26,11 +26,11 @@ out of sight. `derived-stale` covers it: once Xcode hasn't used a folder for
 of one full rebuild, indexing and package resolution the next time the
 project is opened. Newer folders are still listed, as `preserve`, so the
 audit shows where the space is without letting it be applied by accident.
-`info.plist` holds a date, which `plutil -convert json` refuses, so these
-values are read one key at a time with `plutil -extract <key> raw`
-(`read_plist_value` in `_core.py`). Before 1.2.0 that refusal meant no
-DerivedData folder with an `info.plist` was ever offered, not even one
-whose workspace was gone.
+`info.plist` holds a date, which `plutil -convert json` refuses, so
+`read_plist` in `_core.py` falls back to plutil's XML output with dates
+turned into plain strings. Before 1.2.0 that refusal meant no DerivedData
+folder with an `info.plist` was ever offered, not even one whose workspace
+was gone.
 
 **CoreSimulator logs and the open-file guard.** CoreSimulatorService keeps
 `~/Library/Logs/CoreSimulator/CoreSimulator.log` open even when every
@@ -54,7 +54,9 @@ already exists. The newest archive of an app, and anything with a
 `Distributions` record, are always `preserve`/report-only. That
 `Distributions` record only reflects *this* Mac — confirm before approving
 an orphan if the developer might have distributed the same archive from
-another machine or CI.
+another machine or CI. Every archive's `Info.plist` holds `CreationDate`,
+so before 1.2.0 the same date problem as DerivedData meant no archive was
+ever read, and no orphan was ever offered.
 
 **Project-level artifacts** (`ios/Pods`, `ios/.symlinks`,
 `ios/Flutter/ephemeral`, `.build`, `.swiftpm`) are handled by the shared

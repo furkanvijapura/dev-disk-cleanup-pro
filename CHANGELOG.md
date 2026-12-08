@@ -18,9 +18,10 @@
 
 ### Fixed
 
-- **Xcode build data was never found.** The scan couldn't read the date
-  stored in each DerivedData folder's settings file, so it skipped every
-  folder that had one, including build data for deleted projects.
+- **Xcode build data and old archives were never found.** The scan couldn't
+  read the dates stored in DerivedData and archive settings files, so it
+  skipped every folder that had one: build data for deleted projects, and
+  older archives that were never shipped.
 - **Nested folders no longer count twice.** `~/Library/Logs` used to
   include the size of folders inside it that are also listed on their own.
   It now leaves those out of its size and leaves them in place when it is
