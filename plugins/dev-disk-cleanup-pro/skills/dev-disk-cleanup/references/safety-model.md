@@ -107,13 +107,15 @@ real multi-project machine rather than one project at a time:
    contents moved into a new Trash folder one by one and is left in place,
    empty, and any `OSError` is now reported as a per-item skip. Covered by
    `tests/test_trash.py`.
-8. **No DerivedData folder with an `info.plist` was ever offered.**
-   `read_plist()` uses `plutil -convert json`, which refuses any plist that
-   holds a date, and every DerivedData `info.plist` holds
-   `LastAccessedDate`. The workspace path came back empty, so neither the
-   missing-workspace rule nor any other matched. Fixed (1.2.0): those keys
-   are read with `read_plist_value()` (`plutil -extract <key> raw`), which
-   handles dates. Covered by `tests/test_rec_xcode.py`.
+8. **No DerivedData folder with an `info.plist`, and no archive, was ever
+   offered.** `read_plist()` used `plutil -convert json`, which refuses any
+   plist that holds a date or raw data. Every DerivedData `info.plist`
+   holds `LastAccessedDate` and every `.xcarchive` `Info.plist` holds
+   `CreationDate`, so both came back empty and no rule matched. Fixed for
+   DerivedData in 1.2.0 and for every plist in 1.2.1: when the JSON conversion fails, `read_plist()` takes plutil's
+   XML output, turns each `<date>`/`<data>` value into a `<string>`, and has
+   plutil convert that to JSON. Python still parses no XML itself. Covered
+   by `tests/test_rec_xcode.py`.
 9. **The open-file check trusted `lsof`'s exit code.** `lsof +D` exits 1
    whenever it hits any error during its walk, even after finding and
    printing open files, so a folder with a file open could pass the check.
