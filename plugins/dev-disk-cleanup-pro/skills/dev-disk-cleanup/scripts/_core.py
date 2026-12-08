@@ -461,12 +461,20 @@ def blocking_processes(patterns: Iterable[str]) -> list[str]:
     return hits
 
 
-def process_uses_path(path: Path) -> bool:
+def open_paths_under(path: Path) -> list[str]:
+    """Every path under `path` that some process has open, per `lsof +D`.
+
+    The exit code is ignored on purpose: lsof exits 1 whenever it hits any
+    error while walking, even when it did find open files and printed them."""
     try:
-        result = run(["lsof", "-Fp", "+D", str(path)], timeout=20)
+        result = run(["lsof", "-Fn", "+D", str(path)], timeout=20)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0 and bool(result.stdout.strip())
+        return []
+    return sorted({line[1:] for line in result.stdout.splitlines() if line.startswith("n") and len(line) > 1})
+
+
+def process_uses_path(path: Path) -> bool:
+    return bool(open_paths_under(path))
 
 
 # ---------------------------------------------------------------------------
