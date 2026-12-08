@@ -58,7 +58,9 @@ LFS and stashes as user work.
 ## OS-level junk (`ecosystem: "os"`)
 
 - `os:library-logs` — `~/Library/Logs`. Grows without bound, regrows
-  automatically.
+  automatically. Folders inside it that have their own candidate
+  (`os:diagnostic-reports`, `xcode:coresimulator-logs`) are subtracted from
+  its size and left alone when it is applied.
 - `os:diagnostic-reports` — `~/Library/Logs/DiagnosticReports`. Historical
   crash logs; only worth keeping if actively mid-investigation on one.
 - `os:core-dumps` — `/cores`, only when non-empty. Can be several GB each.

@@ -207,6 +207,11 @@ step 4. The script itself:
   `skipped` with a reason, while every other approved candidate in the
   same call still proceeds. Never re-run the whole batch to "retry" — read
   the skipped reasons and decide what to do about just those.
+- Leaves some paths inside a folder where they are, and lists them under
+  `left_in_place` in that item's result: a file a service is allowed to
+  keep open (`keep_if_open`, e.g. `CoreSimulator.log`), and a nested folder
+  that has its own candidate (`exclude_paths`, e.g. `~/Library/Logs/CoreSimulator`
+  inside `~/Library/Logs`). Tell the developer what stayed and why.
 - Reports space reclaimed **per affected volume**, separately from the
   summed candidate bytes — never assume they match.
 

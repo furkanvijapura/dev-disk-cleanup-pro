@@ -46,6 +46,17 @@ future edit could silently reintroduce:
 6. "Newest" was compared by folder-name string, not by parsed version,
    so "27.0.1" sorted after "27.2.1" wrongly looked newer. `parse_version()`
    and `newest_per_group()` compare numeric tuples.
+
+7. `plutil -convert json` refuses any plist holding a date, which every
+   DerivedData `info.plist` does (`LastAccessedDate`), so the DerivedData
+   scan silently saw no metadata at all. `read_plist_value()` reads one key
+   with `plutil -extract <key> raw`, which handles dates (as ISO 8601).
+
+8. A parent and child path (`~/Library/Logs` and `~/Library/Logs/CoreSimulator`)
+   used to be listed with the child's bytes counted twice, and the parent's
+   open-file check refused because of a file the child already handles.
+   `carve_out_nested()` subtracts each child from its parent and records it
+   in the parent's `exclude_paths`, which apply leaves in place.
 """
 
 from __future__ import annotations
@@ -238,6 +249,30 @@ def read_plist(path: Path) -> dict[str, Any] | None:
         return None
 
 
+def read_plist_value(path: Path, key: str) -> str | None:
+    """One top-level value as text via `plutil -extract <key> raw`. Unlike
+    `read_plist`, this works on plists that hold dates (returned as ISO 8601)."""
+    try:
+        result = run(["/usr/bin/plutil", "-extract", key, "raw", "-o", "-", str(path)])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    value = result.stdout.strip()
+    return value or None
+
+
+def parse_iso_timestamp(value: str | None) -> float | None:
+    """Epoch seconds from plutil's ISO 8601 output ("2026-11-30T19:21:00Z")."""
+    if not value:
+        return None
+    try:
+        # Python 3.9 (the macOS system Python) doesn't accept a trailing "Z".
+        return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def git_root(path: Path) -> Path | None:
     result = run(["git", "-C", str(path), "rev-parse", "--show-toplevel"])
     if result.returncode != 0:
@@ -327,6 +362,8 @@ class Candidate:
     sidecar_paths: list[str] | None = None
     blocking_patterns: list[str] | None = None   # ecosystem-scoped process guard regexes
     fingerprint: dict[str, int] | None = None
+    keep_if_open: list[str] | None = None    # files inside path that may stay open; left in place if they are
+    exclude_paths: list[str] | None = None   # inside path, owned by another candidate; never moved by this one
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -349,6 +386,7 @@ def make_candidate(
     sidecar_paths: list[Path] | None = None,
     blocking_patterns: list[str] | None = None,
     bytes_override: int | None = None,
+    keep_if_open: list[Path] | None = None,
 ) -> Candidate:
     size = bytes_override if bytes_override is not None else (directory_size(path) if path else 0)
     fp = path_fingerprint(path) if path else None
@@ -369,6 +407,7 @@ def make_candidate(
         sidecar_paths=[str(p) for p in sidecar_paths] if sidecar_paths else None,
         blocking_patterns=blocking_patterns,
         fingerprint=fp,
+        keep_if_open=[str(p) for p in keep_if_open] if keep_if_open else None,
     )
 
 
@@ -443,12 +482,47 @@ def blocking_processes(patterns: Iterable[str]) -> list[str]:
     return hits
 
 
-def process_uses_path(path: Path) -> bool:
+def open_paths_under(path: Path) -> list[str]:
+    """Every path under `path` that some process has open, per `lsof +D`.
+
+    The exit code is ignored on purpose: lsof exits 1 whenever it hits any
+    error while walking, even when it did find open files and printed them."""
     try:
-        result = run(["lsof", "-Fp", "+D", str(path)], timeout=20)
+        result = run(["lsof", "-Fn", "+D", str(path)], timeout=20)
     except (OSError, subprocess.SubprocessError):
-        return False
-    return result.returncode == 0 and bool(result.stdout.strip())
+        return []
+    return sorted({line[1:] for line in result.stdout.splitlines() if line.startswith("n") and len(line) > 1})
+
+
+def process_uses_path(path: Path) -> bool:
+    return bool(open_paths_under(path))
+
+
+def canonical_path(path: Path) -> Path:
+    """The path with every parent folder resolved but the last part kept as is,
+    so a symlink candidate still names the link, and paths compare the same
+    way lsof prints them (/private/var, not /var)."""
+    return Path(os.path.realpath(path.parent)) / path.name
+
+
+def is_within(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
+def paths_to_leave(path: Path, cand: dict[str, Any]) -> list[Path]:
+    """What apply must leave in place inside `path`: the candidate's
+    exclude_paths (other candidates own them), plus any keep_if_open file a
+    process has open right now. Raises CandidateBusy if anything else is open."""
+    excluded = [canonical_path(Path(x)) for x in cand.get("exclude_paths") or []]
+    excluded = [e for e in excluded if os.path.lexists(e)]
+    keep = {canonical_path(Path(x)) for x in cand.get("keep_if_open") or []}
+    open_now = [canonical_path(Path(x)) for x in open_paths_under(path)]
+    open_now = [o for o in open_now if not any(is_within(o, e) for e in excluded)]
+    blockers = [o for o in open_now if o not in keep]
+    if blockers:
+        more = f" (and {len(blockers) - 1} more)" if len(blockers) > 1 else ""
+        raise CandidateBusy(f"a running process has {blockers[0]} open{more}")
+    return excluded + sorted(o for o in open_now if o in keep)
 
 
 # ---------------------------------------------------------------------------
@@ -489,27 +563,47 @@ def unique_trash_destination(trash_root: Path, name: str) -> Path:
         i += 1
 
 
-def trash(path: Path, home: Path) -> Path:
+def trash(path: Path, home: Path, *, leave: Iterable[Path] = ()) -> Path:
     """Move path into the Trash of its own volume with a plain rename.
 
     Never uses shutil.move: when a rename fails it falls back to copy + rmtree,
     which on a folder macOS protects (e.g. ~/Library/Logs) deletes the contents
     and then crashes trying to remove the folder itself. Instead, a folder that
     cannot be moved has its contents moved one by one into a new Trash folder,
-    and the folder itself is left in place, empty."""
+    and the folder itself is left in place, empty.
+
+    `leave` names paths inside the folder that must stay where they are (a log
+    a service still has open, another candidate's folder). Everything else
+    moves into a new Trash folder with the same layout, and the folder and the
+    left paths stay in place."""
+    keep = {canonical_path(Path(k)) for k in leave}
+    if keep and (path.is_symlink() or not path.is_dir()):
+        raise OSError(f"{path} is not a folder, so nothing inside it can be left in place")
     trash_root = volume_trash_root(path, home)
     trash_root.mkdir(parents=True, exist_ok=True)
     destination = unique_trash_destination(trash_root, path.name)
-    try:
-        os.rename(path, destination)
-        return destination
-    except PermissionError:
-        if path.is_symlink() or not path.is_dir():
-            raise
+    if not keep:
+        try:
+            os.rename(path, destination)
+            return destination
+        except PermissionError:
+            if path.is_symlink() or not path.is_dir():
+                raise
     destination.mkdir()
-    for child in sorted(path.iterdir()):
-        os.rename(child, destination / child.name)
+    _move_contents(canonical_path(path), destination, keep)
     return destination
+
+
+def _move_contents(src: Path, dst: Path, keep: set[Path]) -> None:
+    for child in sorted(src.iterdir()):
+        if child in keep:
+            continue
+        holds_kept = any(child in k.parents for k in keep)
+        if holds_kept and child.is_dir() and not child.is_symlink():
+            (dst / child.name).mkdir()
+            _move_contents(child, dst / child.name, keep)
+        else:
+            os.rename(child, dst / child.name)
 
 
 # ---------------------------------------------------------------------------
@@ -567,20 +661,25 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 if relevant_busy:
                     raise CandidateBusy("blocking process(es): " + "; ".join(relevant_busy[:5]))
 
+            leave: list[Path] = []
             if c.get("path"):
                 p = Path(c["path"])
                 validate_fingerprint(p, c.get("fingerprint"))
-                if process_uses_path(p):
-                    raise CandidateBusy(f"a running process has {p} open")
+                leave = paths_to_leave(p, c)
+                if leave and c["action"] != ACTION_TRASH:
+                    raise CandidateBusy(f"{leave[0]} must stay in place, and this action can't skip it")
 
             if c["action"] == ACTION_TRASH:
                 p = Path(c["path"])
-                moved = [str(trash(p, home))]
+                moved = [str(trash(p, home, leave=leave))]
                 for sidecar in c.get("sidecar_paths") or []:
                     sp = Path(sidecar)
                     if sp.exists() and not sp.is_symlink():
                         moved.append(str(trash(sp, home)))
-                results.append({"id": c["id"], "result": "moved-to-trash", "paths": moved})
+                result = {"id": c["id"], "result": "moved-to-trash", "paths": moved}
+                if leave:
+                    result["left_in_place"] = [str(x) for x in leave]
+                results.append(result)
 
             elif c["action"] == ACTION_COMMAND:
                 cmd = c.get("command")
@@ -719,7 +818,29 @@ def dedupe_by_path(candidates: list[Candidate]) -> list[Candidate]:
         else:
             kept = by_path[key]
             kept.evidence.append(f"Also matched by the {cand.ecosystem} recognizer ({cand.id}).")
-    return [by_path[k] for k in order] + passthrough
+    return carve_out_nested([by_path[k] for k in order]) + passthrough
+
+
+def carve_out_nested(candidates: list[Candidate]) -> list[Candidate]:
+    """A candidate inside another candidate's folder (~/Library/Logs/CoreSimulator
+    inside ~/Library/Logs) keeps its own rules and bytes. The parent drops the
+    child's bytes, lists it in exclude_paths so apply leaves it alone, and says
+    so in its evidence. Only the nearest parent carves a child out."""
+    keyed = [(cand, canonical_path(Path(cand.path))) for cand in candidates if cand.path]
+    original = {id(cand): cand.bytes for cand, _ in keyed}
+    for parent, pkey in keyed:
+        inner = [(cand, key) for cand, key in keyed if cand is not parent and pkey in key.parents]
+        direct = [
+            (cand, key) for cand, key in inner
+            if not any(other is not cand and okey in key.parents for other, okey in inner)
+        ]
+        if not direct:
+            continue
+        parent.exclude_paths = sorted(set(parent.exclude_paths or []) | {cand.path for cand, _ in direct})
+        parent.bytes = max(0, parent.bytes - sum(original[id(cand)] for cand, _ in direct))
+        for cand, _ in direct:
+            parent.evidence.append(f"Leaves {cand.path} in place: it is listed separately as {cand.id}.")
+    return candidates
 
 
 def build_audit_payload(candidates: list[Candidate], *, host_notes: dict[str, Any]) -> dict[str, Any]:

@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-10b981"></a>
-  <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-6366f1">
+  <img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-6366f1">
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-0f172a">
   <img alt="Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Gemini%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-d97757">
 </p>
