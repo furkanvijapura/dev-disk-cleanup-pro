@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 (2026-12-09)
+
+### Fixed
+
+- **Old Xcode archives are found again.** Every archive's settings file
+  stores the date it was made, which the scan couldn't read, so older
+  archives that were never shipped were never offered. Settings files with
+  dates are now read everywhere.
+
 ## 1.2.0 (2026-12-09)
 
 ### Added
