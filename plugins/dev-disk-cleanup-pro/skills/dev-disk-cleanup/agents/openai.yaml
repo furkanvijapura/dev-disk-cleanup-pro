@@ -2,7 +2,7 @@
 # Other agents ignore this file.
 interface:
   display_name: "Dev Disk Cleanup"
-  short_description: "Audit-first cleanup of Xcode, Android, Node, Docker and other developer caches"
+  short_description: "Audit-first cleanup of Xcode, Android, Node, Python, Docker and other developer caches"
   brand_color: "#10B981"
   default_prompt: "My disk is getting full. Audit my developer caches and show me what can be cleaned up."
 policy:

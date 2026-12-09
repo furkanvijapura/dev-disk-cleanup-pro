@@ -327,6 +327,7 @@ def has_cachedir_tag(path: Path) -> bool:
 SKIP_DESCEND_NAMES = {
     "node_modules", ".git", "Pods", "target", "build", ".dart_tool",
     "vendor", ".venv", "venv", ".build", "DerivedData", ".gradle",
+    "site-packages", "__pycache__", "_build", "deps", "cdk.out",
 }
 
 

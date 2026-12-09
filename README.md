@@ -35,9 +35,11 @@
 | **Xcode** | DerivedData, iOS DeviceSupport, simulator runtimes and devices, archives, SwiftPM / CocoaPods / Carthage caches |
 | **Android** | NDKs, AVDs, system images, emulator, Gradle caches and wrappers, old Android Studio caches, Kotlin/Native |
 | **Flutter / Dart, React Native** | `.dart_tool`, pub cache, Metro / Expo / Watchman caches |
-| **Web / JS** | stale `node_modules` and framework build caches, npm / yarn / pnpm / bun / deno stores, Playwright / Puppeteer / Cypress browsers, nvm Node versions no project uses |
-| **Toolchains** | Docker (never volumes), Homebrew, Python / Rust / Go / JVM / .NET / Composer / Terraform caches |
-| **Editors, git, OS** | VS Code / Cursor / JetBrains caches, `git gc` candidates, logs and crash reports |
+| **Web / JS** | stale `node_modules` and framework build caches (Next, Nuxt, Vite, Turbo, Angular, Gatsby, Docusaurus…), npm / yarn / pnpm / bun / deno stores, TypeScript and Prisma caches, Playwright / Puppeteer / Cypress browsers, nvm Node versions no project uses |
+| **Python and research** | project virtualenvs, `.tox`, pytest / mypy / ruff caches, Jupyter checkpoints, pip / uv / Poetry / Pipenv / PDM / pre-commit caches, the Conda package cache (through `conda clean`) |
+| **Backend** | Ruby `vendor/bundle` and oversized Rails logs, Composer cache and Laravel logs, Elixir `_build` / `deps`, Scala `target` / Metals / Bloop and Coursier, Rust `target`, Go, JVM, .NET and CMake build output |
+| **Infra and cloud** | Docker (never volumes), Terraform providers, `.terragrunt-cache`, AWS CDK `cdk.out`, Serverless and SAM builds, Minikube downloads |
+| **Editors, git, OS** | VS Code / Cursor / JetBrains caches, `git gc` candidates, Homebrew, logs and crash reports |
 
 Project-level artifacts such as `node_modules`, `build` or `Pods` are only looked for inside the project folders you name.
 
@@ -48,7 +50,7 @@ The plugin is built to fail towards keeping your files.
 - **Audit first, always.** "Clean my machine" only starts a read-only audit. Nothing changes until you've seen the list and approved items from it.
 - **Trash, not `rm -rf`.** Approved files are moved to the Trash. The only exceptions are vendor clean commands such as `brew cleanup`, `docker system prune` and `go clean -cache`, which are shown to you as commands before they run.
 - **Checked again right before each change.** Each item is re-checked just before it's touched. If it has changed since the audit, or a running process (Xcode, Gradle, Simulator…) is using it, that item is skipped and reported, and the rest of the batch carries on.
-- **Some things are never offered.** Files tracked in git, Docker volumes, provisioning profiles, lockfiles and SDK versions your projects pin are never offered for cleanup.
+- **Some things are never offered.** Files tracked in git, Docker volumes, provisioning profiles, lockfiles, credentials that sit next to a cache, and SDK versions your projects pin are never offered for cleanup. A folder with a common name like `build` or `vendor` is only offered when git ignores it or the tool that made it marked it as a cache.
 - **Your own data is listed but never swept.** AI tool history (`~/.claude`, `~/.cursor`, `~/.codex`, `~/.gemini`) and downloaded model weights (Ollama, Hugging Face) are shown with their size so you know they're there, but the cleanup script refuses to touch them.
 - **Permanent deletions need their own yes.** Deleting a simulator runtime has no undo, so it needs a separate, explicit approval. Emptying the Trash does too.
 
