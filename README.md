@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-10b981"></a>
-  <img alt="Version 1.2.1" src="https://img.shields.io/badge/version-1.2.1-6366f1">
+  <img alt="Version 1.3.0" src="https://img.shields.io/badge/version-1.3.0-6366f1">
   <a href="https://github.com/furkanvijapura/dev-disk-cleanup-pro/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/furkanvijapura/dev-disk-cleanup-pro/actions/workflows/tests.yml/badge.svg"></a>
   <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-10b981"></a>
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-0f172a">
