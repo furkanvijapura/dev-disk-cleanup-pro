@@ -15,6 +15,8 @@
 
 It's free and open source under the MIT license, for developers, engineers and researchers alike: app and game developers, frontend and backend engineers, and anyone whose disk fills up with virtualenvs, build folders and package caches. [Pull requests are welcome](CONTRIBUTING.md).
 
+Why I built it, and the rules it never breaks: [I built an audit-first disk cleaner for developer Macs](https://dev.to/furkanvijapura/i-built-an-audit-first-disk-cleaner-for-developer-macs-50f1) on DEV.
+
 <p align="center">
   <img src="assets/example-session.svg" alt="Example session: audit, approve, move to Trash" width="90%">
 </p>
