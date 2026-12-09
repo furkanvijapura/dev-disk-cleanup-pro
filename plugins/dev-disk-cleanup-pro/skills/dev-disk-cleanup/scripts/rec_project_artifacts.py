@@ -11,10 +11,14 @@ frontend and mobile research both converged on independently:
   2. git tracking anything under a candidate path is a hard stop, no matter
      how confident the heuristic is otherwise.
   3. A generic name (build, dist, out, vendor, bin, obj, target) additionally
-     needs git to actually ignore it before it is trusted.
+     needs proof that a tool made it: git ignores it, or it carries a
+     CACHEDIR.TAG. Outside git, with no tag, it is never offered.
   4. "Stale" means the newest mtime anywhere under the project, excluding
      its own artifact dirs and .git, is older than a per-ecosystem
      threshold, AND the project has no uncommitted/unpushed git state.
+  5. An artifact inside another artifact of the same project
+     (node_modules/.cache inside node_modules) is not listed separately:
+     cleaning the outer one takes it along.
 """
 
 from __future__ import annotations
@@ -127,22 +131,26 @@ def _git_is_active(project: Path) -> bool:
 
 def _project_candidates(project: Path, eco: str, artifacts: list[str], regen: str, stale_days: int) -> list[c.Candidate]:
     out: list[c.Candidate] = []
-    skip_names = {art.split("/")[0] for art in artifacts}
+    skip_names = {Path(art).name for art in artifacts}
     activity = c.newest_mtime(project, skip_names=skip_names)
     age = c.days_since(activity)
     git_active = _git_is_active(project)
-    for art in artifacts:
+    offered: list[Path] = []
+    for art in sorted(artifacts, key=lambda a: a.count("/")):  # outer folders first
         path = project / art
         if not path.exists():
             continue
+        if any(o in path.parents for o in offered):
+            continue
         if c.git_tracks_anything_under(path):
             continue
-        if path.name in GENERIC_NAMES and not c.git_check_ignore(path):
+        if path.name in GENERIC_NAMES and not (c.git_check_ignore(path) or c.has_cachedir_tag(path)):
             continue
         if age is not None and age < stale_days:
             continue
         if git_active:
             continue
+        offered.append(path)
         rel_id = art.replace("/", "-")
         # project.name alone collides across projects that share a basename
         # (every Flutter/RN project has an "android" folder, say) — a short

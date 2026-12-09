@@ -44,7 +44,7 @@ Metro/Next/Vite/webpack/tsserver process, or `npm`/`yarn`/`pnpm` itself.
 | `go:build-cache` | `~/Library/Caches/go-build` | **`go clean -cache`** | |
 | `go:mod-cache` | `$GOPATH/pkg/mod` | **`go clean -modcache`** | Modules are mounted read-only; a raw `rm -r` fails without `-modcacherw` — always use the command |
 | `jvm:m2-repository` | `~/.m2/repository` | trash | `~/.m2/settings.xml` (credentials) sits next to this and is **never** touched; anything only `mvn install`ed locally and never published is lost |
-| `jvm:ivy2` / `jvm:sbt` | `~/.ivy2`, `~/.sbt` | trash | |
+| `jvm:ivy2-cache` / `jvm:sbt-boot` | `~/.ivy2/cache`, `~/.sbt/boot` | trash | **Only** these folders. `~/.ivy2/.credentials`, `~/.ivy2/local` (things you published locally) and `~/.sbt` settings and plugins sit next to them and are never touched. Before 1.3.0 the whole of `~/.ivy2` and `~/.sbt` was offered |
 
 Project-level Rust (`target`), SPM (`.build`, `.swiftpm`), JVM
 (`build`/`.gradle`/`.kotlin` next to a `build.gradle(.kts)`, or `target`

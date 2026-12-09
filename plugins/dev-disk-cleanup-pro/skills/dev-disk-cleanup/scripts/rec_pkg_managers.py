@@ -227,12 +227,15 @@ def _jvm(home: Path) -> list[c.Candidate]:
             evidence=["~/.m2/settings.xml (credentials) sits next to this and is never touched"],
             regeneration_cost="Network on next `mvn`/Gradle build. Anything only `mvn install`ed locally is lost.",
         ))
-    for name, label in ((".ivy2", "Ivy cache"), (".sbt", "sbt cache")):
-        p = home / name
+    # Only the cache folders: ~/.ivy2/.credentials, ~/.ivy2/local and ~/.sbt settings sit next to them.
+    for rel, label in ((".ivy2/cache", "Ivy dependency cache"), (".sbt/boot", "sbt launcher downloads")):
+        p = home / rel
         if p.is_dir():
             out.append(c.make_candidate(
-                id=f"jvm:{name.lstrip('.')}", category="JVM build cache", ecosystem="jvm", label=f"~/{name}",
-                path=p, risk=c.EXPENSIVE, action=c.ACTION_TRASH, reason="Re-downloaded on next build.",
-                evidence=[], regeneration_cost="Network on next build.",
+                id=f"jvm:{rel.lstrip('.').replace('/', '-')}", category="JVM build cache", ecosystem="jvm",
+                label=f"~/{rel}", path=p, risk=c.EXPENSIVE, action=c.ACTION_TRASH,
+                reason="Re-downloaded on next build.",
+                evidence=[f"Only ~/{rel}; credentials and settings in ~/{rel.split('/')[0]} are never touched"],
+                regeneration_cost="Network on next build.",
             ))
     return out

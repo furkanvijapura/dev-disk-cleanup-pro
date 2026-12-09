@@ -301,14 +301,27 @@ def git_tracks_anything_under(path: Path) -> bool:
 
 
 def git_check_ignore(path: Path) -> bool:
-    """True only when git explicitly ignores this exact path. Use this as the
-    *required* extra proof for generic artifact names (build, dist, out,
-    vendor, bin, obj) before ever proposing them."""
+    """True only when git explicitly ignores this exact path. With no git repo
+    there is nothing to prove it, so this is False (it used to be True, which
+    let a hand-made build/ or vendor/ folder outside git count as generated)."""
     root = git_root(path.parent)
     if root is None:
-        return True  # no git repo at all: nothing to protect against here
+        return False
     result = run(["git", "-C", str(root), "check-ignore", "-q", str(path)])
     return result.returncode == 0
+
+
+CACHEDIR_TAG_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
+
+
+def has_cachedir_tag(path: Path) -> bool:
+    """True when the folder declares itself a cache with a CACHEDIR.TAG file
+    (https://bford.info/cachedir/), as Cargo's target/, pytest, mypy and ruff do."""
+    try:
+        with open(path / "CACHEDIR.TAG", "rb") as fh:
+            return fh.read(len(CACHEDIR_TAG_SIGNATURE)) == CACHEDIR_TAG_SIGNATURE
+    except OSError:
+        return False
 
 
 SKIP_DESCEND_NAMES = {
