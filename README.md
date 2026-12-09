@@ -5,11 +5,15 @@
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-10b981"></a>
   <img alt="Version 1.2.1" src="https://img.shields.io/badge/version-1.2.1-6366f1">
+  <a href="https://github.com/furkanvijapura/dev-disk-cleanup-pro/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/furkanvijapura/dev-disk-cleanup-pro/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="CONTRIBUTING.md"><img alt="PRs welcome" src="https://img.shields.io/badge/PRs-welcome-10b981"></a>
   <img alt="Platform: macOS" src="https://img.shields.io/badge/platform-macOS-0f172a">
   <img alt="Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity, Copilot" src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Cursor%20%C2%B7%20Gemini%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-d97757">
 </p>
 
 **dev-disk-cleanup-pro** is an agent skill that finds what is eating your disk on a developer machine and cleans it up safely. It works in Claude Code, OpenAI Codex, Cursor, Gemini CLI, Google Antigravity and GitHub Copilot. Ask your agent to "clean up my disk" and it runs a read-only audit first, shows you every item with its size, risk and the reason it's stale, and only touches the items you approve. Approved items go to the Trash, so you can still change your mind until you empty it.
+
+It's free and open source under the MIT license, for developers, engineers and researchers alike: app and game developers, frontend and backend engineers, and anyone whose disk fills up with virtualenvs, build folders and package caches. [Pull requests are welcome](CONTRIBUTING.md).
 
 <p align="center">
   <img src="assets/example-session.svg" alt="Example session: audit, approve, move to Trash" width="90%">
@@ -26,6 +30,7 @@
 - [Running it without Claude](#running-it-without-claude)
 - [Updating and uninstalling](#updating-and-uninstalling)
 - [Development](#development)
+- [Contributing](#contributing)
 - [License](#license)
 
 ## What it cleans
@@ -232,7 +237,13 @@ Run the tests and validate the manifests:
 claude plugin validate .
 ```
 
-Issues and pull requests are welcome. If you add a new cleanup area, include its risk tier and what it costs to regenerate, and add a test for anything that moves files. See [CHANGELOG.md](CHANGELOG.md) for release history.
+See [CHANGELOG.md](CHANGELOG.md) for release history.
+
+## Contributing
+
+Pull requests are welcome, from one-line fixes to whole new ecosystems. The easiest start is a cache the audit missed on your machine: [open a "New cleanup area" issue](https://github.com/furkanvijapura/dev-disk-cleanup-pro/issues/new/choose) with the path and how it's rebuilt, or add it yourself. Most new areas are a single line in a rules table.
+
+[CONTRIBUTING.md](CONTRIBUTING.md) has the safety rules every change keeps, how to add a cleanup area, and how to run the tests. Tests run automatically on every pull request.
 
 ## License
 
