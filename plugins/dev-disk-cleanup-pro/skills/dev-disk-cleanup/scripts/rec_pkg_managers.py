@@ -1,5 +1,6 @@
-"""Package-manager and toolchain global caches: JS/web, Python, Rust, Go,
-JVM, .NET, Composer, and browser-automation binaries. Project-level
+"""Package-manager and toolchain global caches: JS/web, Python and Conda,
+Ruby/PHP/Scala, Rust, Go, JVM, infra tools (Terraform, Minikube), and
+browser-automation binaries. Project-level
 artifacts live in rec_project_artifacts; this module is everything that is
 shared across every project rather than sitting inside one."""
 
@@ -35,6 +36,7 @@ def inspect(home: Path, scan_roots: list[Path]) -> list[c.Candidate]:
     out += _rust(home, scan_roots)
     out += _go(home)
     out += _jvm(home)
+    out += _conda(home)
     return out
 
 
@@ -90,6 +92,34 @@ def _simple_caches(home: Path) -> list[c.Candidate]:
                command=["uv", "cache", "prune"] if shutil.which("uv") else None),
         Simple("poetry:cache", "Python cache", "python", "Poetry cache (and default virtualenvs)", caches / "pypoetry",
                c.EXPENSIVE, "Also holds the default virtualenv location; deleting recreates envs on next use.", "Re-download plus env recreation."),
+        Simple("pipenv:cache", "Python cache", "python", "Pipenv download cache", caches / "pipenv",
+               c.EXPENSIVE, "Re-downloaded on the next `pipenv install`.", "Network on next install."),
+        Simple("pdm:cache", "Python cache", "python", "PDM package cache", caches / "pdm",
+               c.EXPENSIVE, "Re-downloaded on the next `pdm install`.", "Network on next install."),
+        Simple("pre-commit:cache", "Python cache", "python", "pre-commit hook environments", home / ".cache/pre-commit",
+               c.EXPENSIVE, "Each hook's environment is rebuilt the first time it runs again.", "Slow first commit in each repo afterwards."),
+
+        Simple("composer:cache", "PHP cache", "php", "Composer download cache", caches / "composer",
+               c.EXPENSIVE, "Re-downloaded on the next `composer install`.", "Network on next install."),
+        Simple("composer:legacy-cache", "PHP cache", "php", "Composer download cache (old location)", home / ".composer/cache",
+               c.EXPENSIVE, "Only the cache folder; auth.json and global packages next to it stay.", "Network on next install."),
+        Simple("coursier:cache", "JVM build cache", "jvm", "Coursier cache (sbt, Metals, Scala CLI)", caches / "Coursier",
+               c.EXPENSIVE, "Re-downloaded on the next build or editor import.", "Network on next build."),
+
+        Simple("typescript:cache", "TypeScript cache", "node", "TypeScript editor type downloads", caches / "typescript",
+               c.REGENERABLE, "Type definitions the editor fetched for plain JS files; fetched again on demand.", "A few seconds when the editor next opens a JS file."),
+        Simple("pnpm:metadata-cache", "pnpm cache", "node", "pnpm package metadata cache", caches / "pnpm",
+               c.REGENERABLE, "Package metadata only; the pnpm store itself is a separate item.", "Slightly slower next install."),
+        Simple("prisma:engines", "Prisma engines", "node", "Prisma query and schema engines", home / ".cache/prisma",
+               c.EXPENSIVE, "Downloaded again by the next `prisma generate`.", "Network on next generate."),
+
+        Simple("terraform:plugin-cache", "Terraform cache", "infra", "Terraform provider plugin cache",
+               Path(os.environ.get("TF_PLUGIN_CACHE_DIR", str(home / ".terraform.d/plugin-cache"))).expanduser(),
+               c.EXPENSIVE, "Providers are downloaded again by the next `terraform init`.", "Network on next init; providers can be hundreds of MB each.",
+               blockers=[r"\bterraform\b", r"\bterragrunt\b"]),
+        Simple("minikube:cache", "Minikube cache", "infra", "Minikube downloads (ISO, preloaded images)", home / ".minikube/cache",
+               c.EXPENSIVE, "Only the download cache; clusters in ~/.minikube/machines are not touched.", "Large re-download on the next `minikube start`.",
+               blockers=[r"\bminikube\b"]),
 
         Simple("homebrew:cache", "Homebrew", "system", "Homebrew download cache", caches / "Homebrew",
                c.EXPENSIVE, "`brew cleanup` already trims this on its own schedule.", "Re-download on next install/upgrade.",
@@ -227,12 +257,53 @@ def _jvm(home: Path) -> list[c.Candidate]:
             evidence=["~/.m2/settings.xml (credentials) sits next to this and is never touched"],
             regeneration_cost="Network on next `mvn`/Gradle build. Anything only `mvn install`ed locally is lost.",
         ))
-    for name, label in ((".ivy2", "Ivy cache"), (".sbt", "sbt cache")):
-        p = home / name
+    # Only the cache folders: ~/.ivy2/.credentials, ~/.ivy2/local and ~/.sbt settings sit next to them.
+    for rel, label in ((".ivy2/cache", "Ivy dependency cache"), (".sbt/boot", "sbt launcher downloads")):
+        p = home / rel
         if p.is_dir():
             out.append(c.make_candidate(
-                id=f"jvm:{name.lstrip('.')}", category="JVM build cache", ecosystem="jvm", label=f"~/{name}",
-                path=p, risk=c.EXPENSIVE, action=c.ACTION_TRASH, reason="Re-downloaded on next build.",
-                evidence=[], regeneration_cost="Network on next build.",
+                id=f"jvm:{rel.lstrip('.').replace('/', '-')}", category="JVM build cache", ecosystem="jvm",
+                label=f"~/{rel}", path=p, risk=c.EXPENSIVE, action=c.ACTION_TRASH,
+                reason="Re-downloaded on next build.",
+                evidence=[f"Only ~/{rel}; credentials and settings in ~/{rel.split('/')[0]} are never touched"],
+                regeneration_cost="Network on next build.",
             ))
+    return out
+
+
+CONDA_ROOTS = ("miniconda3", "anaconda3", "miniforge3", "mambaforge", "opt/miniconda3", "opt/anaconda3", "opt/miniforge3")
+
+
+def _conda(home: Path) -> list[c.Candidate]:
+    """Conda's package cache, cleaned only through `conda clean`, never a raw delete:
+    environments hard-link into pkgs/, and conda knows which packages are still in use."""
+    roots = [home / r for r in CONDA_ROOTS]
+    if os.environ.get("CONDA_EXE"):
+        roots.append(Path(os.environ["CONDA_EXE"]).parent.parent)
+    out, seen = [], set()
+    for root in roots:
+        key = os.path.realpath(root)
+        pkgs = root / "pkgs"
+        if key in seen or not pkgs.is_dir():
+            continue
+        seen.add(key)
+        exe = next((x for x in (root / "bin/conda", root / "condabin/conda") if x.exists()), None)
+        if exe is None:
+            continue
+        try:
+            name = str(root.relative_to(home)).replace("/", "-")
+        except ValueError:
+            name = root.name
+        out.append(c.make_candidate(
+            id=f"conda:clean:{name}", category="Conda package cache", ecosystem="python",
+            label=f"{root}/pkgs", path=pkgs, risk=c.EXPENSIVE, action=c.ACTION_COMMAND,
+            reason="`conda clean --all` removes downloaded archives, index caches and packages no environment uses.",
+            evidence=[
+                "The size shown is the whole pkgs folder; packages your environments still use stay, so the real saving is smaller.",
+                "Your environments (envs/) are never touched.",
+            ],
+            regeneration_cost="Re-download the next time an environment needs a removed package.",
+            command=[str(exe), "clean", "--all", "--yes"],
+            blocking_patterns=[r"\bconda\b", r"\bmamba\b"],
+        ))
     return out

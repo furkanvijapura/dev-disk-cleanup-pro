@@ -1,0 +1,43 @@
+name: New cleanup area
+description: A cache, build folder or tool the audit doesn't find yet
+title: "Cleanup area: "
+labels: ["cleanup-area"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! The more we know about how a folder is made and rebuilt, the safer the recognizer will be.
+  - type: input
+    id: tool
+    attributes:
+      label: Tool or ecosystem
+      placeholder: "e.g. Bazel, Hatch, Zig"
+    validations:
+      required: true
+  - type: textarea
+    id: paths
+    attributes:
+      label: Path(s)
+      description: Where it lives, and roughly how big it gets. Use ~ instead of your username.
+      placeholder: |
+        ~/Library/Caches/example (8 GB)
+        <project>/.example-cache
+    validations:
+      required: true
+  - type: textarea
+    id: regenerate
+    attributes:
+      label: How it gets rebuilt
+      description: The command or action that recreates it, and how long or how much download that takes.
+    validations:
+      required: true
+  - type: textarea
+    id: neighbours
+    attributes:
+      label: Anything else in or next to it?
+      description: Credentials, settings, or anything people might want to keep (for example a config file in the same folder).
+  - type: input
+    id: docs
+    attributes:
+      label: Official docs
+      description: A link where the tool's docs describe this folder or how to clean it, if there is one.

@@ -121,6 +121,20 @@ real multi-project machine rather than one project at a time:
    printing open files, so a folder with a file open could pass the check.
    Fixed (1.2.0): `open_paths_under()` reads the files `lsof` printed and
    ignores the exit code. Covered by `tests/test_leave_in_place.py`.
+10. **A hand-made `build/` or `vendor/` outside git could be offered.** The
+   generic-name rule asked `git check-ignore`, but the helper answered
+   "ignored" whenever there was no git repo at all, so in a project without
+   git any folder with a generic name passed. Fixed (1.3.0): with no repo
+   there is no proof, and only a `CACHEDIR.TAG` can stand in for git.
+11. **`~/.ivy2` and `~/.sbt` were offered whole.** Both commonly hold
+   `.credentials` files, and `~/.sbt` holds global settings and plugins.
+   Fixed (1.3.0): only `~/.ivy2/cache` and `~/.sbt/boot` are offered.
+12. **Cleaning `node_modules` left an empty shell behind.** Since 1.2.0 a
+   nested candidate is left in place by its parent, and `node_modules/.cache`
+   was listed next to `node_modules`, so cleaning `node_modules` alone left
+   `node_modules/.cache` on disk. Fixed (1.3.0): an artifact inside another
+   offered artifact of the same project is not listed on its own.
+   Covered by `tests/test_project_artifacts.py`.
 
 A real audit on a 80-project, multi-ecosystem development machine
 (described in this plugin's own commit history) also turned up two
@@ -176,9 +190,13 @@ intentional, lower-severity findings worth knowing about rather than
 - Anything git tracks, anywhere under a candidate path — checked with
   `git ls-files`, not by guessing from the name.
 - A generic artifact name (`build`, `dist`, `out`, `vendor`, `bin`, `obj`,
-  `target`) additionally needs `git check-ignore` to confirm it before
-  it's trusted, since these names are also used for hand-written,
-  committed content in plenty of real projects.
+  `target`) additionally needs proof a tool made it before it's trusted,
+  since these names are also used for hand-written content in plenty of
+  real projects: `git check-ignore` confirms it, or the folder carries a
+  `CACHEDIR.TAG`. Outside a git repo with no tag it is never offered.
+- Credentials that live next to a cache: only the cache folder is ever a
+  candidate (`~/.ivy2/cache`, never `~/.ivy2` with its `.credentials`;
+  `~/.sbt/boot`, never `~/.sbt`; `~/.composer/cache`, never `auth.json`).
 - A project with uncommitted changes or unpushed commits is never treated
   as stale, regardless of file age.
 - Secrets and identity: `.env*`, `~/.ssh`, `~/.gnupg`, `~/.aws`,

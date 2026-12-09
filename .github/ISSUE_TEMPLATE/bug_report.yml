@@ -1,0 +1,53 @@
+name: Bug report
+description: Something was offered that shouldn't have been, was missed, or failed to clean
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If something was offered that is **not** safe to remove, please say so clearly: those are the most important bugs.
+        Replace your username with `~` in any paths you paste.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: audit
+    attributes:
+      label: Audit excerpt
+      description: The candidate ID, risk, path and reason from report.md or audit.json, or the skipped reason from apply.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Plugin version
+      placeholder: "e.g. 1.3.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "e.g. macOS 26.2"
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      options:
+        - Claude Code
+        - OpenAI Codex
+        - Cursor
+        - Gemini CLI
+        - Google Antigravity
+        - GitHub Copilot
+        - Scripts directly (no agent)
+        - Other

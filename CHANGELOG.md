@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.3.0 (2026-12-09)
+
+### Added
+
+- **Python and research projects.** Old virtualenvs, `.tox`, pytest, mypy
+  and ruff caches, Jupyter checkpoints and build output in Python projects,
+  plus the Pipenv, PDM and pre-commit caches. Conda's package cache is
+  cleaned with Conda's own `conda clean`, so environments keep working.
+- **More backend languages.** Ruby (`vendor/bundle`, `tmp/cache`), Elixir
+  (`_build`, `deps`), Scala (`target`, Metals, Bloop), CMake build folders,
+  and the Composer and Coursier caches. Rails and Laravel development logs
+  over 50 MB are offered even in a project you're working on.
+- **Infra and cloud tools.** The Terraform provider cache,
+  `.terragrunt-cache`, AWS CDK `cdk.out`, Serverless and SAM build folders,
+  and Minikube's download cache.
+- **More frontend caches.** Docusaurus, Vercel, VuePress and Gatsby build
+  caches, and the TypeScript, pnpm and Prisma caches.
+- **Ready for contributors.** A contributing guide, issue and pull request
+  templates, and tests that run on every pull request.
+
+### Fixed
+
+- **Credentials next to Scala caches are safe.** `~/.ivy2` and `~/.sbt` used
+  to be offered whole, including any `.credentials` file and your sbt
+  settings. Now only the cache folders inside them are offered.
+- **Hand-made folders outside git are safe.** A folder called `build`,
+  `dist` or `vendor` in a project without git could be offered as if a tool
+  had made it. Now it needs proof: git ignores it, or the tool marked it as a
+  cache.
+- **Cleaning `node_modules` takes everything.** It used to leave its
+  `.cache` folder behind, listed as a separate item.
+- **Project activity is judged more fairly.** Edits inside folders such as
+  `ios/` and `android/` now count as activity, so a project you're still
+  working on isn't mistaken for an old one.
+
 ## 1.2.1 (2026-12-09)
 
 ### Fixed

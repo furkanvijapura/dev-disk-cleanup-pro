@@ -2,17 +2,18 @@
 name: dev-disk-cleanup
 description: >-
   Audit and safely clean developer storage across mobile/native (Xcode,
-  Android, Flutter, React Native), frontend/web (node_modules, package
-  manager stores, browser automation binaries, Electron/Tauri), and general
-  toolchains (Docker, Homebrew, Python/Rust/Go/JVM caches, editors, git, OS
-  junk). Use whenever a developer mentions low disk space, a full disk,
-  cleaning up their machine, node_modules/Pods/.gradle/DerivedData/.dart_tool
-  piling up, Docker Desktop eating storage, stale Gradle/npm/pub/pod/cargo
-  caches, old simulator runtimes or AVDs, or wants a general "clean my dev
-  machine" pass. Replaces the separate android-disk-cleanup, flutter-clean
-  and xcode-disk-cleanup skills — this one covers everything they did plus
-  the rest of a typical developer's machine, built on top of macOS Trash
-  with the same audit-first contract.
+  Android, Flutter, React Native), frontend/web (node_modules, framework
+  build caches, package manager stores, browser automation binaries), backend
+  (Python venvs and tool caches, Conda, Ruby, PHP, Elixir, Scala, Rust, Go,
+  JVM, .NET), infra (Docker, Terraform, CDK, Minikube) and general junk
+  (Homebrew, editors, git, OS logs). Use whenever a developer mentions low
+  disk space, a full disk, cleaning up their machine,
+  node_modules/.venv/Pods/.gradle/DerivedData/target piling up, Docker
+  Desktop eating storage, stale npm/pip/conda/Gradle/cargo caches, old
+  simulator runtimes or AVDs, or wants a general "clean my dev machine" pass.
+  Audit-first: a read-only report, then only the items the developer approves
+  go to the macOS Trash. Replaces the older android-disk-cleanup,
+  flutter-clean and xcode-disk-cleanup skills.
 ---
 
 # Dev Disk Cleanup Pro
@@ -136,8 +137,8 @@ really unused) are not:
 | Xcode: DerivedData, DeviceSupport, simulators, SwiftPM/CocoaPods/Carthage, archives | [references/mobile-native.md](references/mobile-native.md) |
 | Android/Gradle/Kotlin: NDKs, AVDs, system images, Gradle caches, Android Studio, Kotlin/Native | [references/mobile-native.md](references/mobile-native.md) |
 | Flutter/Dart tool state, React Native/Expo/Metro/Watchman, project artifacts | [references/mobile-native.md](references/mobile-native.md) |
-| JS/web project artifacts, package manager stores (npm/yarn/pnpm/bun/deno), browser automation binaries | [references/frontend-toolchains.md](references/frontend-toolchains.md) |
-| Python/Rust/Go/JVM/.NET/Composer caches, Docker, Homebrew | [references/frontend-toolchains.md](references/frontend-toolchains.md) |
+| JS/web project artifacts and framework caches, package manager stores (npm/yarn/pnpm/bun/deno), browser automation binaries | [references/frontend-toolchains.md](references/frontend-toolchains.md) |
+| Backend projects and caches (Python venvs, Conda, Ruby, PHP, Elixir, Scala, Rust, Go, JVM, .NET), infra tools (Terraform, CDK, Minikube), Docker, Homebrew | [references/frontend-toolchains.md](references/frontend-toolchains.md) |
 | Editors (VS Code/Cursor/JetBrains), git maintenance, OS-level junk, Time Machine snapshots | [references/editors-git-os.md](references/editors-git-os.md) |
 | AI tool history, local ML model weights | [references/user-data.md](references/user-data.md) |
 | Confirmation and deletion behavior, the exact bugs this plugin fixed relative to its predecessors | [references/safety-model.md](references/safety-model.md) |

@@ -144,14 +144,23 @@ leftover temp directory and safe to point out by hand.
 
 ## Shared project-artifact engine (`rec_project_artifacts.py`)
 
-Every marker-file-based ecosystem above (`node`, `flutter-dart`,
-`react-native`, `rust`, `swift-spm`, `jvm-gradle`, `jvm-maven`, `dotnet`,
-`composer`, `terraform`, `unity`, `unreal`, `godot`) goes through one
-engine: find a marker file, look only at a fixed artifact list relative to
-it, require every one of {git doesn't track it, a generic name is also
-git-ignored, the project has no uncommitted/unpushed git state, the
-project's non-artifact files haven't changed in the ecosystem's stale-day
-window}. See `safety-model.md` for exactly how that walk avoids ever
+Every marker-file-based ecosystem (`node`, `gatsby`, `flutter-dart`,
+`react-native`, `python`, `ruby`, `elixir`, `scala-sbt`, `rust`,
+`swift-spm`, `jvm-gradle`, `jvm-maven`, `dotnet`, `composer`, `cmake`,
+`terraform`, `terragrunt`, `aws-cdk`, `serverless`, `aws-sam`, `unity`,
+`unreal`, `godot`) goes through one engine: find a marker file, look only
+at a fixed artifact list relative to it, require every one of {git doesn't
+track it, a generic name (`build`, `dist`, `out`, `vendor`, `bin`, `obj`,
+`target`) is proven generated, the project has no uncommitted/unpushed git
+state, the project's non-artifact files haven't changed in the ecosystem's
+stale-day window}. "Proven generated" means git ignores it, or it carries a
+`CACHEDIR.TAG` (the standard cache marker Cargo, pytest, mypy and ruff
+write). Outside a git repo with no tag, a generic name is never offered.
+An artifact can also require a file inside it (`pyvenv.cfg` for a
+virtualenv), carry its own risk tier, or be pure output that is offered even
+in an active project above a size floor (Rails and Laravel logs). An
+artifact inside another one of the same project (`node_modules/.cache`
+inside `node_modules`) is not listed on its own. See `safety-model.md` for exactly how that walk avoids ever
 descending into an artifact directory it already matched (so nothing
 inside `node_modules`, `Pods`, `target`, etc. is ever treated as its own
 project).
