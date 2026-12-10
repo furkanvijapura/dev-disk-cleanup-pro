@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -189,24 +190,29 @@ def _device_support(folder: Path, platform: str) -> list[c.Candidate]:
     return out
 
 
-def _simulator_runtimes() -> list[c.Candidate]:
-    proc = c.run(["xcrun", "simctl", "runtime", "list", "-j"])
-    if proc.returncode != 0 or not proc.stdout.strip():
-        return []
+def _simctl_json(args: list[str]) -> Any:
+    """Parsed JSON from `xcrun simctl <args>`, or None when xcrun is missing, simctl
+    fails or times out (CoreSimulatorService can take over a minute to start on a
+    cold machine), or the output isn't JSON. Never raises, so a slow simctl can't
+    knock out the rest of the Xcode scan."""
     try:
-        runtimes = json.loads(proc.stdout)
+        proc = c.run(["xcrun", "simctl", *args])
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    try:
+        return json.loads(proc.stdout)
     except json.JSONDecodeError:
-        return []
-    devices_proc = c.run(["xcrun", "simctl", "list", "devices", "-j"])
-    runtime_has_devices: set[str] = set()
-    if devices_proc.returncode == 0 and devices_proc.stdout.strip():
-        try:
-            devices = json.loads(devices_proc.stdout).get("devices", {})
-            for runtime_key, devs in devices.items():
-                if devs:
-                    runtime_has_devices.add(runtime_key)
-        except json.JSONDecodeError:
-            pass
+        return None
+
+
+def _simulator_runtimes() -> list[c.Candidate]:
+    runtimes = _simctl_json(["runtime", "list", "-j"])
+    device_list = _simctl_json(["list", "devices", "-j"])
+    if not runtimes or not isinstance(device_list, dict):
+        return []  # without the device list we can't tell which runtimes are in use, so offer none
+    runtime_has_devices = {key for key, devs in device_list.get("devices", {}).items() if devs}
 
     items = runtimes if isinstance(runtimes, list) else list(runtimes.values())
     by_platform: dict[str, list[dict]] = {}
@@ -242,13 +248,10 @@ def _simulator_runtimes() -> list[c.Candidate]:
 
 
 def _simulator_devices() -> list[c.Candidate]:
-    proc = c.run(["xcrun", "simctl", "list", "devices", "-j"])
-    if proc.returncode != 0 or not proc.stdout.strip():
+    device_list = _simctl_json(["list", "devices", "-j"])
+    if not isinstance(device_list, dict):
         return []
-    try:
-        devices = json.loads(proc.stdout).get("devices", {})
-    except json.JSONDecodeError:
-        return []
+    devices = device_list.get("devices", {})
     out = []
     for runtime_key, devs in devices.items():
         for dev in devs:

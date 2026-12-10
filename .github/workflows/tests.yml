@@ -3,20 +3,47 @@ name: Tests
 on:
   push:
     branches: [main]
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - "install.sh"
+      - ".github/workflows/tests.yml"
   pull_request:
+    paths:
+      - "plugins/**"
+      - ".claude-plugin/**"
+      - "install.sh"
+      - ".github/workflows/tests.yml"
 
 permissions:
   contents: read
 
+# A new push to the same pull request (or branch) cancels the run it replaces.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    # The tests need macOS tools (plutil, lsof) and the system Python the skill runs on.
+  linux:
+    # Fast feedback: Linux runners start in seconds. macOS-only tests (plutil, xcrun) skip themselves here.
+    name: Tests (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit tests
+        run: python3 -m unittest discover -s plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup/tests -v
+      - name: Manifests are valid JSON
+        run: |
+          python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
+          python3 -m json.tool plugins/dev-disk-cleanup-pro/.claude-plugin/plugin.json > /dev/null
+
+  macos:
+    # The real target: macOS tools and the system Python the skill runs on. Runners can take a while to start.
+    name: Tests (macOS, system Python)
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Unit tests (system Python)
         run: /usr/bin/python3 -m unittest discover -s plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup/tests -v
-      - name: Manifests are valid JSON
-        run: |
-          /usr/bin/python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
-          /usr/bin/python3 -m json.tool plugins/dev-disk-cleanup-pro/.claude-plugin/plugin.json > /dev/null

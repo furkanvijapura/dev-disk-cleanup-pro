@@ -3,12 +3,14 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import subprocess
 import shutil
 import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import _core as c  # noqa: E402
@@ -198,13 +200,45 @@ class CoreSimulatorLogsTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def test_candidate_keeps_the_service_log_if_open(self):
-        cands = {x.id: x for x in rec_xcode.inspect(self.home, [])}
+        with mock.patch.object(rec_xcode, "_simctl_json", return_value=None):
+            cands = {x.id: x for x in rec_xcode.inspect(self.home, [])}
         cand = cands["xcode:coresimulator-logs"]
 
         self.assertEqual(cand.risk, c.REGENERABLE)
         self.assertEqual(cand.action, c.ACTION_TRASH)
         self.assertEqual(cand.path, str(self.logs))
         self.assertEqual(cand.keep_if_open, [str(self.logs / "CoreSimulator.log")])
+
+
+class SimctlFailureTest(unittest.TestCase):
+    """simctl can be slow (a cold CoreSimulatorService took over 60 s on a CI Mac) or missing."""
+
+    def test_timeout_or_missing_xcrun_means_no_simulator_items(self):
+        for error in (subprocess.TimeoutExpired(["xcrun"], 60), FileNotFoundError("xcrun")):
+            with mock.patch.object(c, "run", side_effect=error):
+                self.assertIsNone(rec_xcode._simctl_json(["list", "devices", "-j"]))
+                self.assertEqual(rec_xcode._simulator_runtimes(), [])
+                self.assertEqual(rec_xcode._simulator_devices(), [])
+
+    def test_no_runtime_is_offered_without_the_device_list(self):
+        runtimes = [{"platformIdentifier": "ios", "version": v, "deletable": True,
+                     "runtimeIdentifier": f"rt-{v}", "buildversion": v} for v in ("17.0", "18.0")]
+
+        def fake(args):
+            return runtimes if args[0] == "runtime" else None  # device list unavailable
+
+        with mock.patch.object(rec_xcode, "_simctl_json", side_effect=fake):
+            self.assertEqual(rec_xcode._simulator_runtimes(), [])
+
+    def test_unused_older_runtime_is_offered_when_both_lists_load(self):
+        runtimes = [{"platformIdentifier": "ios", "version": v, "deletable": True,
+                     "runtimeIdentifier": f"rt-{v}", "buildversion": v} for v in ("17.0", "18.0")]
+
+        def fake(args):
+            return runtimes if args[0] == "runtime" else {"devices": {"rt-18.0": [{"udid": "x"}]}}
+
+        with mock.patch.object(rec_xcode, "_simctl_json", side_effect=fake):
+            self.assertEqual([x.id for x in rec_xcode._simulator_runtimes()], ["runtime-stale:rt-17.0"])
 
 
 if __name__ == "__main__":
