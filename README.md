@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/header.svg" alt="dev-disk-cleanup-pro: audit-first disk cleanup for developers" width="100%">
+  <img src="assets/marketing/readme-header.png" alt="dev-disk-cleanup-pro: find the gigabytes your dev tools left behind. Audit first; nothing moves until you approve it." width="100%">
 </p>
 
 <p align="center">
