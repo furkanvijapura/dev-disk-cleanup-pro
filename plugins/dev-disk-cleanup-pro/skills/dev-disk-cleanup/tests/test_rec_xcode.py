@@ -186,6 +186,7 @@ class DerivedDataTest(unittest.TestCase):
         self.assertEqual(self.by_id(), {})
 
 
+@unittest.skipUnless(sys.platform == "darwin", "inspect() runs xcrun, which only exists on macOS")
 class CoreSimulatorLogsTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
