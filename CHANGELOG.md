@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **A summary at the top of every audit.** It shows how much space is safe
+  to rebuild, how much needs a closer look, and the five biggest items, both
+  at the top of `report.md` and when the audit finishes.
+
+### Fixed
+
+- **Simulator runtimes show their real size.** They used to count as zero,
+  so several GB each went unnoticed in the totals.
+- **Simulator runtimes have readable names**, such as "iOS 18.5 simulator
+  runtime (22F77)", instead of an internal ID with "(None)".
+
 ## 1.3.0 (2026-12-09)
 
 ### Added

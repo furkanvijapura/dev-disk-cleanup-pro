@@ -786,6 +786,50 @@ def remove_user_data_path(audit_path: Path, literal_path: str, *, confirm: str) 
 # Reporting
 # ---------------------------------------------------------------------------
 
+def human_size(n: int) -> str:
+    """"10.4 GiB", "512 MiB" or "8 KiB": the unit that keeps the number readable."""
+    for unit, power in (("GiB", 3), ("MiB", 2), ("KiB", 1)):
+        if n >= 1024 ** power:
+            return f"{n / 1024 ** power:.1f} {unit}"
+    return f"{n} B"
+
+
+EASY_RISKS = {REGENERABLE, EXPENSIVE}           # rebuilt or re-downloaded on demand
+CAREFUL_RISKS = {DESTRUCTIVE, IRREVERSIBLE}     # local state lost, or no undo
+
+
+def summary_lines(payload: dict[str, Any], *, top: int = 5) -> list[str]:
+    """A short headline for the audit: how much could be freed, split by how
+    safe it is, and the biggest items that are actually offered."""
+    offered = [c for c in payload["candidates"]
+               if c["risk"] not in NEVER_MUTATE_RISKS and c["action"] != ACTION_REPORT_ONLY]
+    easy = [c for c in offered if c["risk"] in EASY_RISKS]
+    careful = [c for c in offered if c["risk"] in CAREFUL_RISKS]
+    kept = [c for c in payload["candidates"] if c not in offered]
+
+    def total(items: list[dict[str, Any]]) -> str:
+        return human_size(sum(c["bytes"] for c in items))
+
+    def count(items: list[dict[str, Any]]) -> str:
+        return f"{len(items)} item" + ("" if len(items) == 1 else "s")
+
+    lines = [
+        "## Summary",
+        "",
+        f"- **Safe to rebuild: {total(easy)}** in {count(easy)} (rebuilt or downloaded again when needed)",
+        f"- **Needs a closer look: {total(careful)}** in {count(careful)} (local state is lost, or there is no undo)",
+        f"- Listed but never cleaned: {total(kept)} in {count(kept)}",
+        "",
+        "Sizes can overlap on APFS, so treat the totals as estimates.",
+    ]
+    biggest = sorted(offered, key=lambda c: -c["bytes"])[:top]
+    if biggest:
+        lines += ["", f"Biggest {len(biggest)}:", ""]
+        lines += [f"{i}. {human_size(c['bytes'])}: {c['label']} ({c['risk']}, `{c['id']}`)"
+                  for i, c in enumerate(biggest, 1)]
+    return lines
+
+
 def markdown_report(payload: dict[str, Any]) -> str:
     lines = [
         "# Dev disk cleanup audit",
@@ -794,6 +838,10 @@ def markdown_report(payload: dict[str, Any]) -> str:
         "",
         "No cleanup has been performed. Candidate sizes are not additive on APFS "
         "(clones and snapshots mean `du` can overstate real savings).",
+        "",
+        *summary_lines(payload),
+        "",
+        "## All items",
         "",
         "| ID | Ecosystem | Category | Risk | Recoverable | Candidate | Action |",
         "|---|---|---|---:|---:|---|---|",

@@ -160,7 +160,10 @@ Two blind spots worth checking by hand every time:
 
 ### 4. Present the proposal
 
-Sort by recoverable GiB, one subheading per category (even a small one —
+Open with the audit's summary (the "Summary" block at the top of
+`report.md`, also printed when the audit finishes): how much is safe to
+rebuild, how much needs a closer look, and the biggest items. Then sort by
+recoverable GiB, one subheading per category (even a small one —
 a category folded into a trailing paragraph gets overlooked and can't be
 meaningfully approved). For each item show: a clickable `file://` path where your agent renders links, a plain path otherwise (or
 the identifier for a `simctl`-only candidate), size, risk, a one-line "why

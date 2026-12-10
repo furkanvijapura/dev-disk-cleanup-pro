@@ -227,24 +227,45 @@ def _simulator_runtimes() -> list[c.Candidate]:
         for rt in rts:
             if rt is best or not rt.get("deletable"):
                 continue
-            runtime_id = rt.get("runtimeIdentifier") or rt.get("identifier") or rt.get("buildversion")
+            build = rt.get("build") or rt.get("buildversion")  # current simctl says "build"
+            runtime_id = rt.get("runtimeIdentifier") or rt.get("identifier") or build
             key_for_devices = next((k for k in runtime_has_devices if runtime_id and runtime_id in k), None)
             if key_for_devices:
                 continue  # devices exist on this runtime: never a candidate
             out.append(c.make_candidate(
                 id=f"runtime-stale:{runtime_id}", category="Stale simulator runtime", ecosystem="xcode",
-                label=f"{platform} {rt.get('version')} ({rt.get('buildversion')})", path=None,
+                label=f"{_platform_name(platform)} {rt.get('version')} simulator runtime ({build})", path=None,
                 identifier=runtime_id, risk=c.IRREVERSIBLE, action=c.ACTION_SIMCTL_RUNTIME_DELETE,
                 reason="No simulators use it and a newer runtime is installed on this platform.",
                 evidence=[
-                    f"Version: {rt.get('version')} ({rt.get('buildversion')})",
+                    f"Version: {rt.get('version')} ({build})",
                     f"Superseded by {best.get('version') if best else '?'}",
                     "No devices found on this runtime.",
                 ],
                 regeneration_cost="Several GB re-download the next time this exact OS version is needed.",
                 blocking_patterns=XCODEBUILD_BLOCKERS,
+                bytes_override=_runtime_size(rt),  # no folder to measure; simctl reports the image size
             ))
     return out
+
+
+PLATFORM_NAMES = {
+    "com.apple.platform.iphonesimulator": "iOS",
+    "com.apple.platform.appletvsimulator": "tvOS",
+    "com.apple.platform.watchsimulator": "watchOS",
+    "com.apple.platform.xrsimulator": "visionOS",
+}
+
+
+def _platform_name(platform: str) -> str:
+    return PLATFORM_NAMES.get(platform, platform)
+
+
+def _runtime_size(rt: dict[str, Any]) -> int:
+    try:
+        return max(0, int(rt.get("sizeBytes") or 0))
+    except (TypeError, ValueError):
+        return 0
 
 
 def _simulator_devices() -> list[c.Candidate]:
