@@ -63,6 +63,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
     (out_dir / "audit.json").write_text(json.dumps(payload, indent=2))
     (out_dir / "report.md").write_text(c.markdown_report(payload))
     print(str(out_dir / "report.md"))
+    print()
+    print("\n".join(line.replace("**", "") for line in c.summary_lines(payload)))
     if errors:
         print("warnings:", "; ".join(errors), file=sys.stderr)
     return 0
