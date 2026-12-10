@@ -1,12 +1,16 @@
 """Run with: /usr/bin/python3 -m unittest discover -s skills/dev-disk-cleanup/tests"""
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import _core as c  # noqa: E402
+import rec_xcode  # noqa: E402
 
 GIB = 1024 ** 3
 
@@ -56,6 +60,42 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(c.human_size(512 * 1024 ** 2), "512.0 MiB")
         self.assertEqual(c.human_size(8 * 1024), "8.0 KiB")
         self.assertEqual(c.human_size(12), "12 B")
+
+
+class RuntimeSizeTest(unittest.TestCase):
+    """A simulator runtime has no folder to measure, so its size comes from simctl's sizeBytes."""
+
+    def test_runtime_candidate_carries_simctl_size(self):
+        runtimes = [{"platformIdentifier": "ios", "version": v, "deletable": True, "runtimeIdentifier": f"rt-{v}",
+                     "buildversion": v, "sizeBytes": size} for v, size in (("17.0", 8_700_000_000), ("18.0", 8_800_000_000))]
+        devices = {"devices": {"rt-18.0": [{"udid": "x"}]}}
+
+        def fake_run(cmd, **_):
+            out = runtimes if cmd[2] == "runtime" else devices
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+
+        with mock.patch.object(c, "run", side_effect=fake_run):
+            cands = rec_xcode._simulator_runtimes()
+
+        self.assertEqual([x.id for x in cands], ["runtime-stale:rt-17.0"])
+        self.assertEqual(cands[0].bytes, 8_700_000_000)
+
+    def test_label_uses_platform_name_and_build(self):
+        runtimes = [{"platformIdentifier": "com.apple.platform.iphonesimulator", "version": v, "deletable": True,
+                     "runtimeIdentifier": f"rt-{v}", "build": b} for v, b in (("17.0", "21A1"), ("18.0", "22A2"))]
+
+        def fake_run(cmd, **_):
+            out = runtimes if cmd[2] == "runtime" else {"devices": {}}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(out), "")
+
+        with mock.patch.object(c, "run", side_effect=fake_run):
+            cands = rec_xcode._simulator_runtimes()
+
+        self.assertEqual(cands[0].label, "iOS 17.0 simulator runtime (21A1)")
+
+    def test_missing_or_bad_size_is_zero(self):
+        self.assertEqual(rec_xcode._runtime_size({}), 0)
+        self.assertEqual(rec_xcode._runtime_size({"sizeBytes": "nope"}), 0)
 
 
 if __name__ == "__main__":
