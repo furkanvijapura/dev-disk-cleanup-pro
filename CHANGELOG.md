@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 (2026-12-11)
 
 ### Added
 
@@ -14,6 +14,12 @@
   so several GB each went unnoticed in the totals.
 - **Simulator runtimes have readable names**, such as "iOS 18.5 simulator
   runtime (22F77)", instead of an internal ID with "(None)".
+- **A slow simulator tool no longer breaks the Xcode scan.** On a freshly
+  started Mac the simulator tool can take over a minute to answer; the rest
+  of the Xcode scan (build data, device files) now carries on without it.
+- **No simulator system is offered for deletion unless the list of
+  simulators loads.** Before, if that list failed, every simulator system
+  could look unused.
 
 ## 1.3.0 (2026-12-09)
 
