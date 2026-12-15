@@ -1,0 +1,32 @@
+name: Release archive
+
+# Attaches the Gemini CLI extension archive to each GitHub release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing release tag to attach the archive to, such as v1.4.1"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  gemini-archive:
+    name: Gemini CLI archive
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+      - name: Build the archive
+        run: scripts/build-gemini-archive.sh dist
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" dist/dev-disk-cleanup-pro.tar.gz --clobber

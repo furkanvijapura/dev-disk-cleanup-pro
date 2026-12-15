@@ -7,12 +7,16 @@ on:
       - "plugins/**"
       - ".claude-plugin/**"
       - "install.sh"
+      - "scripts/**"
+      - "gemini-extension.json"
       - ".github/workflows/tests.yml"
   pull_request:
     paths:
       - "plugins/**"
       - ".claude-plugin/**"
       - "install.sh"
+      - "scripts/**"
+      - "gemini-extension.json"
       - ".github/workflows/tests.yml"
 
 permissions:
@@ -37,6 +41,10 @@ jobs:
         run: |
           python3 -m json.tool .claude-plugin/marketplace.json > /dev/null
           python3 -m json.tool plugins/dev-disk-cleanup-pro/.claude-plugin/plugin.json > /dev/null
+          python3 -m json.tool plugins/dev-disk-cleanup-pro/plugin.json > /dev/null
+          python3 -m json.tool gemini-extension.json > /dev/null
+      - name: Gemini CLI archive builds
+        run: scripts/build-gemini-archive.sh dist
 
   macos:
     # The real target: macOS tools and the system Python the skill runs on. Runners can take a while to start.
