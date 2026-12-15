@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Sizes now show the space a folder really takes on disk.** Files that
+  claim to be bigger than the space they use (a virtual disk image, say) no
+  longer make the audit promise more than you get back.
+
 ## 1.4.0 (2026-12-11)
 
 ### Added

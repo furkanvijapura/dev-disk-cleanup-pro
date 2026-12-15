@@ -100,3 +100,27 @@ class RuntimeSizeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AllocatedSizeTest(unittest.TestCase):
+    def test_sparse_file_counts_blocks_on_disk(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            sparse = Path(tmp) / "cache" / "disk.img"
+            sparse.parent.mkdir()
+            with open(sparse, "wb") as fh:
+                fh.truncate(64 * 1024 * 1024)
+            st = sparse.stat()
+            if st.st_blocks * 512 >= st.st_size:
+                self.skipTest("this filesystem does not keep sparse files sparse")
+            self.assertEqual(c.directory_size(sparse), st.st_blocks * 512)
+            self.assertLess(c.directory_size(sparse.parent), 1024 * 1024)
+
+    def test_ordinary_file_is_not_undercounted(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            full = Path(tmp) / "data.bin"
+            full.write_bytes(b"x" * (1024 * 1024))
+            self.assertGreaterEqual(c.directory_size(Path(tmp)), 1024 * 1024)

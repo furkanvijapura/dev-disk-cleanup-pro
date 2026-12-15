@@ -129,6 +129,11 @@ def gibibytes(n: int) -> float:
     return round(n / (1024 ** 3), 2)
 
 
+def allocated_bytes(st: os.stat_result) -> int:
+    # Blocks on disk, not logical length: a sparse file frees only what it has allocated.
+    return st.st_blocks * 512
+
+
 def directory_size(path: Path) -> int:
     if path.is_symlink():
         return 0
@@ -136,7 +141,7 @@ def directory_size(path: Path) -> int:
         try:
             # Path.stat() only gained follow_symlinks in 3.10; Path.lstat()
             # already means "don't follow" on every version and is what we want.
-            return path.lstat().st_size
+            return allocated_bytes(path.lstat())
         except OSError:
             return 0
     total = 0
@@ -149,7 +154,7 @@ def directory_size(path: Path) -> int:
                     if entry.is_dir(follow_symlinks=False):
                         total += directory_size(Path(entry.path))
                     else:
-                        total += entry.stat(follow_symlinks=False).st_size
+                        total += allocated_bytes(entry.stat(follow_symlinks=False))
                 except OSError:
                     continue
     except OSError:
