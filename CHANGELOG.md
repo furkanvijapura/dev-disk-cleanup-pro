@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2 (2026-12-16)
+
+### Added
+
+- **Listing details for Gemini CLI.** Each release now carries a small
+  archive laid out the way Gemini CLI expects, so the skill can be installed
+  as a Gemini CLI extension.
+- **Listing details for Codex and ChatGPT**, with a logo and starter prompts.
+- **A readme inside the plugin folder**, which the Claude plugin directory
+  shows as the plugin's description.
+
 ## 1.4.1 (2026-12-15)
 
 ### Fixed

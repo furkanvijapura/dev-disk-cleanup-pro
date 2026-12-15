@@ -1,5 +1,5 @@
 {
   "name": "dev-disk-cleanup-pro",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Audit-first disk cleanup for developer Macs. A read-only audit shows every item with its size and risk, and only the items you approve are moved to the Trash."
 }
