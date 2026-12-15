@@ -143,9 +143,9 @@ class OtherEcosystemsTest(ProjectMixin, unittest.TestCase):
                          "never treat a folder inside cdk.out or deps as its own project")
 
     def test_big_log_is_offered_in_an_active_project_small_one_is_not(self):
-        proj = self.project("shop", {"Gemfile": "", "log/development.log": "x" * 200, "log/test.log": "x"})
-        rule_arts = [pa.Art("log/development.log", always=True, min_bytes=100),
-                     pa.Art("log/test.log", always=True, min_bytes=100)]
+        proj = self.project("shop", {"Gemfile": "", "log/development.log": "x" * 200_000, "log/test.log": "x"})
+        rule_arts = [pa.Art("log/development.log", always=True, min_bytes=100_000),
+                     pa.Art("log/test.log", always=True, min_bytes=100_000)]
         labels = {cand.label for cand in pa._project_candidates(proj, "ruby", rule_arts, "", 14)}
 
         self.assertEqual(labels, {"shop/log/development.log"})

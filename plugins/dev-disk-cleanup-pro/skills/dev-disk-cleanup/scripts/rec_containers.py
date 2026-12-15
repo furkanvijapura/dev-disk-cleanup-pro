@@ -26,10 +26,10 @@ def _docker(home: Path) -> list[c.Candidate]:
             id="docker:vm-disk", category="Docker Desktop VM disk", ecosystem="containers",
             label="Docker.raw (the VM's virtual disk)", path=docker_raw, risk=c.PRESERVE,
             action=c.ACTION_REPORT_ONLY,
-            reason="This file is sparse; its apparent size isn't real usage, and it should never be deleted or moved directly.",
+            reason="This file is sparse, so the size shown is what it really uses on disk; it should never be deleted or moved directly.",
             evidence=["Reclaim space by pruning images/containers inside Docker, not by touching this file."],
             regeneration_cost="n/a — never touched directly",
-            bytes_override=docker_raw.stat().st_size if docker_raw.exists() else 0,
+            bytes_override=c.allocated_bytes(docker_raw.stat()) if docker_raw.exists() else 0,
         ))
     if not shutil.which("docker"):
         return out

@@ -88,8 +88,8 @@ Terraform (`.terraform`) artifacts are all handled by
 ## Docker / OrbStack / Colima and Homebrew (`ecosystem: "containers"` / `"system"`)
 
 - `docker:vm-disk` — Docker Desktop's `Docker.raw` virtual disk is always
-  `preserve`/report-only. It's sparse; its apparent size is not real usage,
-  and it is never deleted or moved directly — space comes back only by
+  `preserve`/report-only. It's sparse, so the audit shows the space it really uses on
+  disk, and it is never deleted or moved directly — space comes back only by
   pruning *inside* Docker.
 - `docker:prune-safe` — `docker system prune -f`: dangling images, stopped
   containers, unused networks, unused build cache. Only removes things
