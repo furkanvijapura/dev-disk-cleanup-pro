@@ -1,0 +1,51 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "dev-disk-cleanup-pro",
+  "version": "1.4.1",
+  "description": "Audit-first disk cleanup for developer Macs. A read-only audit shows every item with its size and risk, and only the items you approve are moved to the Trash.",
+  "author": {
+    "name": "Furkan Vijapura",
+    "url": "https://github.com/furkanvijapura"
+  },
+  "homepage": "https://github.com/furkanvijapura/dev-disk-cleanup-pro",
+  "repository": "https://github.com/furkanvijapura/dev-disk-cleanup-pro",
+  "license": "MIT",
+  "keywords": [
+    "disk-cleanup",
+    "developer-tools",
+    "xcode",
+    "android",
+    "flutter",
+    "node",
+    "python",
+    "docker",
+    "storage",
+    "macos"
+  ],
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "Dev Disk Cleanup",
+        "shortDescription": "Audit-first dev disk cleanup",
+        "longDescription": "Finds what is eating the disk on a developer Mac and cleans it up safely. It covers Xcode, Android, Flutter, React Native, Node, Python and Conda, Ruby, PHP, Elixir, Scala, Rust, Go, the JVM, Docker, Terraform, editors and more. It always starts with a read-only audit that lists every item with its size, its risk, why it looks stale and what it costs to rebuild. Nothing changes until you approve items from that list, and approved items go to the Trash. Files tracked in git, Docker volumes, lockfiles and credentials are never offered. It is for developers, engineers and researchers. Limitations: macOS only, it needs Python 3.9 or later, and it runs on your own machine, so it works only in threads that run locally.",
+        "developerName": "Furkan Vijapura",
+        "category": "Developer Tools",
+        "capabilities": [
+          "Audit developer disk usage",
+          "Move approved items to the Trash"
+        ],
+        "websiteURL": "https://github.com/furkanvijapura/dev-disk-cleanup-pro",
+        "supportURL": "https://github.com/furkanvijapura/dev-disk-cleanup-pro/issues",
+        "defaultPrompt": [
+          "My disk is almost full. Audit my developer caches and show me what can be cleaned up.",
+          "Xcode is taking a lot of space. What can I remove?",
+          "Find stale node_modules folders in ~/code."
+        ],
+        "brandColor": "#10B981",
+        "composerIcon": "./assets/icon.svg",
+        "logo": "./assets/logo.svg"
+      }
+    }
+  }
+}
