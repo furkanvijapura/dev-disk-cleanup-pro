@@ -45,6 +45,8 @@ jobs:
           python3 -m json.tool gemini-extension.json > /dev/null
       - name: Gemini CLI archive builds
         run: scripts/build-gemini-archive.sh dist
+      - name: Codex ZIP builds
+        run: scripts/build-codex-zip.sh dist
 
   macos:
     # The real target: macOS tools and the system Python the skill runs on. Runners can take a while to start.
