@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="Dev Disk Cleanup">
+  <rect width="512" height="512" rx="112" fill="#10B981"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="256" cy="168" rx="124" ry="48"/>
+    <path d="M132 168v88c0 26.500 55.500 48 124 48s124-21.500 124-48v-88"/>
+    <path d="M132 256v88c0 26.500 55.500 48 124 48 12 0 23.600-.700 34.600-1.900"/>
+    <path d="M318 372l36 36 68-76"/>
+  </g>
+</svg>
