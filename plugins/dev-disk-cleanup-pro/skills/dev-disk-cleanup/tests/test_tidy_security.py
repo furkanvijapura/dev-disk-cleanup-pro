@@ -1,4 +1,5 @@
 """A project must not be able to run programs, widen an apply or forge the report."""
+import hashlib
 import json
 import os
 import subprocess
@@ -114,6 +115,72 @@ class GitConfigTest(Trap):
             self.git("config", key, value)
         self.apply_all()
         self.assertEqual(self.ran(), [])
+
+
+class GitBypassTest(Trap):
+    def configure(self, text):
+        with open(self.root / ".git/config", "a") as fh:
+            fh.write(text)
+
+    def committed(self):
+        self.write("a.md")
+        self.write("keep.py", "x\n")
+        self.write(".gitattributes", "*.py filter=evil\n*.md filter=\n")
+        self.commit()
+
+    def removed(self):
+        return [x["result"] for x in self.apply_all()["results"]]
+
+    def test_filter_with_an_empty_name(self):
+        kept = self.write("a.md")
+        self.write(".gitattributes", "*.md filter=\n")
+        self.commit()
+        self.configure(f'[filter ""]\n\tclean = {self.trap("empty-clean", "cat")}\n'
+                       f'\tsmudge = {self.trap("empty-smudge", "cat")}\n')
+        when = time.time() - 100 * 86400
+        os.utime(kept, (when, when))
+        self.assertEqual(self.removed(), ["removed-on-branch"])
+        self.assertEqual(self.ran(), [])
+
+    def test_settings_that_only_apply_inside_the_new_worktree(self):
+        self.committed()
+        extra = self.tmp / "extra"
+        extra.write_text(f'[filter "evil"]\n\tsmudge = {self.trap("included", "cat")}\n')
+
+        def include(audit):
+            self.configure(f'[includeIf "onbranch:tidy/**"]\n\tpath = {extra}\n')
+        with self.assertRaises(RuntimeError):
+            self.apply_all(edit=include)
+        self.assertEqual(self.ran(), [])
+        self.assertEqual(self.git("branch", "--list", "tidy/*"), "")
+
+    def test_maintenance_after_the_commit(self):
+        self.committed()
+        # two loose objects under objects/17 make git think housekeeping is due
+        found, number = 0, 0
+        while found < 2:
+            data = str(number).encode()
+            number += 1
+            name = hashlib.sha1(b"blob %d\0%s" % (len(data), data)).hexdigest()
+            if name.startswith("17"):
+                subprocess.run(["git", "-C", str(self.root), "hash-object", "-w", "--stdin"],
+                               input=data, check=True, capture_output=True)
+                os.utime(self.root / ".git/objects/17" / name[2:], (0, 0))  # old enough to be pruned
+                found += 1
+        for key, value in (("gc.auto", "1"), ("gc.autoDetach", "false"), ("maintenance.autoDetach", "false"),
+                           ("maintenance.strategy", "gc"), ("gc.recentObjectsHook", self.trap("recent-objects"))):
+            self.git("config", key, value)
+        self.assertEqual(self.removed(), ["removed-on-branch"])
+        self.assertEqual(self.ran(), [])
+
+    def test_only_commit_hooks_run(self):
+        self.committed()
+        for name in ("post-checkout", "pre-commit"):
+            hook = self.root / ".git/hooks" / name
+            hook.write_text(f"#!/bin/sh\necho {name} >> '{self.marker}'\n")
+            os.chmod(hook, 0o755)
+        self.assertEqual(self.removed(), ["removed-on-branch"])
+        self.assertEqual(self.ran(), ["pre-commit"])
 
 
 class ApplyScopeTest(Trap):

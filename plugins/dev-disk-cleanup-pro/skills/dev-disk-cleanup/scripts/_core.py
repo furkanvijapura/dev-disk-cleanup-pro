@@ -320,15 +320,19 @@ def run_git(root: Path, *args: str, hooks: bool = False, literal: bool = False,
     options = ["core.fsmonitor=false", "log.showSignature=false"]
     if not hooks:
         options.append("core.hooksPath=/dev/null")
+    if args[:1] != ("gc",):  # no housekeeping of its own after another command
+        options += ["maintenance.auto=false", "gc.auto=0"]
     parts = listed.stdout.split("\0")
     for scope, entry in zip(parts[::2], parts[1::2]):
         if scope not in ("local", "worktree"):
             continue
         section, _, rest = entry.split("\n", 1)[0].partition(".")
         name, _, key = rest.rpartition(".")
+        if section == "includeif":  # it can apply somewhere else, such as a new worktree
+            return refuse("includeIf")
         if "=" in name:
             return refuse(f"{section}.{name}")
-        if section == "filter" and name:
+        if section == "filter":  # an empty name is a filter too
             options += [f"filter.{name}.{k}=" for k in ("clean", "smudge", "process")]
             options.append(f"filter.{name}.required=false")
         elif section == "hook" and key == "command" and not hooks:

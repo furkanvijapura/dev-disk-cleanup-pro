@@ -369,7 +369,7 @@ def _recheck(record: dict, project: Path, root: Path) -> tuple[Path, str, str]:
 
 
 def _git_step(folder: Path, *args: str) -> None:
-    result = c.run_git(folder, *args, hooks=True, literal=True)
+    result = c.run_git(folder, *args, hooks=args[0] == "commit", literal=True)
     if result.returncode != 0:
         said = result.stderr or result.stdout
         raise RuntimeError(f"git {args[0]} failed: {said.strip()[:300]}")
