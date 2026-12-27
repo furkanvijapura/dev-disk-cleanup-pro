@@ -189,12 +189,22 @@ def _walk(dir_path: Path, rules: list[tuple], depth_left: int, hits: dict[str, l
 def _git_is_active(project: Path) -> bool:
     root = c.git_root(project)
     if root is None:
-        return False
-    status = c.run(["git", "-C", str(root), "status", "--porcelain"])
-    if status.stdout.strip():
+        return c.inside_repo(project)
+    if _git_is_dirty(root):
         return True
-    unpushed = c.run(["git", "-C", str(root), "log", "@{u}..", "--oneline"])
+    unpushed = c.run_git(root, "log", "@{u}..", "--oneline")
     return bool(unpushed.stdout.strip())
+
+
+def _git_is_dirty(root: Path) -> bool:
+    """Uncommitted work, or no answer. Each submodule is asked on its own, so its
+    settings are checked before git reads its files."""
+    status = c.run_git(root, "status", "--porcelain", "--ignore-submodules=dirty")
+    listed = c.run_git(root, "ls-files", "--stage", "-z")
+    if status.returncode != 0 or listed.returncode != 0 or status.stdout.strip():
+        return True
+    submodules = [root / x.split("\t", 1)[1] for x in listed.stdout.split("\0") if x.startswith("160000 ")]
+    return any(os.path.lexists(sub / ".git") and _git_is_dirty(sub) for sub in submodules)
 
 
 def _expand(project: Path, art: Art) -> list[tuple[str, Path]]:

@@ -40,7 +40,7 @@ def _git(scan_roots: list[Path]) -> list[c.Candidate]:
                     evidence=[f"Repo: {repo}"], regeneration_cost="None — history is preserved, just repacked.",
                     command=["git", "-C", str(repo), "gc"],
                 ))
-            prune = c.run(["git", "-C", str(repo), "worktree", "prune", "-n", "-v"])
+            prune = c.run_git(repo, "worktree", "prune", "-n", "-v")
             if prune.stdout.strip():
                 out.append(c.make_candidate(
                     id=f"git:worktree-prune:{repo.name}:{hashlib.sha1(str(repo).encode()).hexdigest()[:8]}", category="Git maintenance",

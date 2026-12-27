@@ -293,8 +293,61 @@ def parse_iso_timestamp(value: str | None) -> float | None:
         return None
 
 
+def _spawn_git(command: list[str], timeout: int = 600) -> subprocess.CompletedProcess:
+    """git with no network, so a partial clone cannot fetch through a command of
+    its own. A git that does not run is a failed result, never an exception."""
+    env = dict(os.environ, GIT_ALLOW_PROTOCOL="none", GIT_NO_LAZY_FETCH="1")
+    try:
+        done = subprocess.run(command, capture_output=True, timeout=timeout, env=env)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(command, 128, "", f"git did not run: {exc}")
+    return subprocess.CompletedProcess(command, done.returncode, os.fsdecode(done.stdout), os.fsdecode(done.stderr))
+
+
+def run_git(root: Path, *args: str, hooks: bool = False, literal: bool = False,
+            timeout: int = 600) -> subprocess.CompletedProcess:
+    """Every git call goes through here, so git never runs a program named inside
+    the repository. The developer's global settings still apply. Hooks run only
+    for a commit the developer approved."""
+    listed = _spawn_git(["git", "-C", str(root), "config", "--list", "--show-scope", "-z"], timeout)
+    if listed.returncode != 0:
+        return listed
+
+    def refuse(setting: str) -> subprocess.CompletedProcess:
+        return subprocess.CompletedProcess(listed.args, 128, "",
+                                           f"the repository has a setting that cannot be switched off: {setting}")
+
+    options = ["core.fsmonitor=false", "log.showSignature=false"]
+    if not hooks:
+        options.append("core.hooksPath=/dev/null")
+    parts = listed.stdout.split("\0")
+    for scope, entry in zip(parts[::2], parts[1::2]):
+        if scope not in ("local", "worktree"):
+            continue
+        section, _, rest = entry.split("\n", 1)[0].partition(".")
+        name, _, key = rest.rpartition(".")
+        if "=" in name:
+            return refuse(f"{section}.{name}")
+        if section == "filter" and name:
+            options += [f"filter.{name}.{k}=" for k in ("clean", "smudge", "process")]
+            options.append(f"filter.{name}.required=false")
+        elif section == "hook" and key == "command" and not hooks:
+            options.append(f"hook.{name}.command=true")
+        elif section == "gpg" and key in ("program", "defaultkeycommand"):
+            options.append("commit.gpgSign=false")
+        elif section == "gc" and key == "recentobjectshook" and args[:1] == ("gc",):
+            return refuse("gc.recentObjectsHook")
+    settings = [x for option in options for x in ("-c", option)]
+    pathspecs = ["--literal-pathspecs"] if literal else []
+    return _spawn_git(["git", *settings, *pathspecs, "-C", str(root), *args], timeout)
+
+
+def inside_repo(path: Path) -> bool:
+    return any(os.path.lexists(p / ".git") for p in (path, *path.parents))
+
+
 def git_root(path: Path) -> Path | None:
-    result = run(["git", "-C", str(path), "rev-parse", "--show-toplevel"])
+    result = run_git(path, "rev-parse", "--show-toplevel")
     if result.returncode != 0:
         return None
     return Path(result.stdout.strip())
@@ -307,12 +360,12 @@ def git_tracks_anything_under(path: Path) -> bool:
         return False
     root = git_root(path.parent if path.is_file() else path)
     if root is None:
-        return False
+        return inside_repo(path)  # git cannot answer: assume it keeps the files
     rel = os.path.relpath(path, root)
     if rel.startswith(".."):
         return False
-    result = run(["git", "-C", str(root), "ls-files", "--", rel])
-    return bool(result.stdout.strip())
+    result = run_git(root, "ls-files", "--", rel)
+    return result.returncode != 0 or bool(result.stdout.strip())
 
 
 def git_check_ignore(path: Path) -> bool:
@@ -322,7 +375,7 @@ def git_check_ignore(path: Path) -> bool:
     root = git_root(path.parent)
     if root is None:
         return False
-    result = run(["git", "-C", str(root), "check-ignore", "-q", str(path)])
+    result = run_git(root, "check-ignore", "-q", str(path))
     return result.returncode == 0
 
 
@@ -835,7 +888,7 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 cmd = c.get("command")
                 if not cmd:
                     raise RuntimeError("no command recorded for this candidate")
-                proc = run(cmd, timeout=600)
+                proc = run_git(Path(cmd[2]), *cmd[3:]) if cmd[:2] == ["git", "-C"] else run(cmd, timeout=600)
                 if proc.returncode != 0:
                     raise RuntimeError(f"command exited {proc.returncode}: {proc.stderr.strip()[:300]}")
                 results.append({"id": c["id"], "result": "command-run", "command": cmd, "stdout_tail": proc.stdout.strip()[-500:]})
