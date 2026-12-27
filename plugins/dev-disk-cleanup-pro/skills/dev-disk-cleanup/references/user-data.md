@@ -29,6 +29,28 @@ unconditionally**, before it even looks at whether the candidate still
 exists or what action was requested. Passing one of these IDs to `apply`
 is always a no-op reported as `skipped`, by design, not by omission.
 
+## The two exceptions, both for Claude only
+
+The two whole Claude folders stay `userdata`. Inside them, and in Claude's
+cache and log folders, the audit offers:
+
+- **Caches** (`claude:cache:*`, `regenerable`): the desktop app's web cache,
+  the browser pane's `Cache.noindex`, `Code Cache.noindex`, `GPUCache` and
+  `Service Worker` folders, iOS Simulator builds, app logs and the CLI cache.
+  The app's own folders are skipped while the Claude app is running, even when
+  the app is what runs this skill. Tell the developer to quit it and run the
+  `apply` command from Terminal.
+- **Old chats** (`claude:history:<project>`, `history`): session files under
+  `~/.claude/projects/<project>/` where nothing changed for 30 days
+  (`--history-days`). They move to the Trash only with `--confirm-history`.
+  Sessions that are still running, or whose open files can't be checked, stay.
+  The script never reads their contents.
+
+Never offered: memory folders, sign-ins (cookies, `Local Storage`,
+`IndexedDB`, `Session Storage`, credential files), settings, skills, plugins
+and scheduled tasks. The virtual machine (`vm_bundles`) and linked-session
+notes (`side-session-notes`) are only counted in the Claude app folder's size.
+
 ## The one way to actually remove one
 
 There is exactly one path, and it exists specifically so a developer who

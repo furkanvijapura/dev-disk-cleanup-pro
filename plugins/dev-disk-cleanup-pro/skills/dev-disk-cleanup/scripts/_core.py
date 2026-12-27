@@ -77,6 +77,7 @@ from typing import Any, Callable, Iterable
 SCHEMA_VERSION = 2
 CONFIRM_PHRASE = "I_APPROVED_THE_SELECTED_ITEMS"
 CONFIRM_IRREVERSIBLE_PHRASE = "I_APPROVED_IRREVERSIBLE_DELETION"
+CONFIRM_HISTORY_PHRASE = "I_APPROVED_DELETING_OLD_CHAT_HISTORY"
 CONFIRM_USERDATA_PHRASE = "I_UNDERSTAND_THIS_IS_MY_OWN_DATA_NOT_A_CACHE"
 
 # Userdata items are never part of the normal audit/apply flow (apply_cleanup
@@ -103,15 +104,21 @@ REGENERABLE = "regenerable"
 EXPENSIVE = "expensive"          # regenerable, but a real re-download/rebuild cost
 DESTRUCTIVE = "destructive"      # local state lost, not just rebuild time
 IRREVERSIBLE = "irreversible"    # a supported delete API with no undo (simctl runtime, etc.)
+HISTORY = "history"              # old chat history: gone for good, needs its own yes
 PRESERVE = "preserve"            # never a candidate for mutation
 USERDATA = "userdata"            # looks like a cache, is actually the user's own data/work
 
 NEVER_MUTATE_RISKS = {PRESERVE, USERDATA}
 
+# Matched even against our own parent processes: the Claude desktop app can be
+# the thing running this script, and its caches must not move under it.
+CLAUDE_APP_BLOCKERS = [r"/Claude\.app/Contents/MacOS/Claude($| -)"]
+
 ACTION_TRASH = "trash-path"
 ACTION_COMMAND = "run-command"          # a supported CLI clean command, not a raw delete
 ACTION_SIMCTL_RUNTIME_DELETE = "simctl-runtime-delete"
 ACTION_SIMCTL_DEVICE_DELETE = "simctl-device-delete"
+ACTION_TRASH_SESSIONS = "trash-sessions"  # old chat sessions inside one project folder
 ACTION_REPORT_ONLY = "report-only"
 
 
@@ -388,6 +395,7 @@ class Candidate:
     fingerprint: dict[str, int] | None = None
     keep_if_open: list[str] | None = None    # files inside path that may stay open; left in place if they are
     exclude_paths: list[str] | None = None   # inside path, owned by another candidate; never moved by this one
+    unchanged_since: float | None = None     # history: a session changed after this time stays
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -411,6 +419,7 @@ def make_candidate(
     blocking_patterns: list[str] | None = None,
     bytes_override: int | None = None,
     keep_if_open: list[Path] | None = None,
+    unchanged_since: float | None = None,
 ) -> Candidate:
     size = bytes_override if bytes_override is not None else (directory_size(path) if path else 0)
     fp = path_fingerprint(path) if path else None
@@ -432,6 +441,7 @@ def make_candidate(
         blocking_patterns=blocking_patterns,
         fingerprint=fp,
         keep_if_open=[str(p) for p in keep_if_open] if keep_if_open else None,
+        unchanged_since=unchanged_since,
     )
 
 
@@ -496,7 +506,7 @@ def blocking_processes(patterns: Iterable[str]) -> list[str]:
     ancestors = _ancestor_pids(table)
     hits: list[str] = []
     for pid, _ppid, comm, args in table:
-        if pid in ancestors:
+        if pid in ancestors and not any(p.pattern in CLAUDE_APP_BLOCKERS and p.search(args) for p in compiled):
             continue
         if any(marker in args for marker in _SELF_SIGNATURE_MARKERS):
             continue
@@ -506,14 +516,19 @@ def blocking_processes(patterns: Iterable[str]) -> list[str]:
     return hits
 
 
-def open_paths_under(path: Path) -> list[str]:
+def open_paths_under(path: Path, *, strict: bool = False) -> list[str]:
     """Every path under `path` that some process has open, per `lsof +D`.
+
+    With `strict`, a check that could not run raises instead of saying "nothing open".
 
     The exit code is ignored on purpose: lsof exits 1 whenever it hits any
     error while walking, even when it did find open files and printed them."""
+    target = ["+D", str(path)] if path.is_dir() else [str(path)]
     try:
-        result = run(["lsof", "-Fn", "+D", str(path)], timeout=20)
-    except (OSError, subprocess.SubprocessError):
+        result = run(["lsof", "-Fn", *target], timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise CandidateBusy(f"could not check whether {path} is open: {exc}")
         return []
     return sorted({line[1:] for line in result.stdout.splitlines() if line.startswith("n") and len(line) > 1})
 
@@ -547,6 +562,81 @@ def paths_to_leave(path: Path, cand: dict[str, Any]) -> list[Path]:
         more = f" (and {len(blockers) - 1} more)" if len(blockers) > 1 else ""
         raise CandidateBusy(f"a running process has {blockers[0]} open{more}")
     return excluded + sorted(o for o in open_now if o in keep)
+
+
+# ---------------------------------------------------------------------------
+# Claude chat sessions
+# ---------------------------------------------------------------------------
+
+_SESSION_NAME_RE = re.compile(r"^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\.jsonl)?$")
+
+
+def claude_projects_dir(home: Path) -> Path:
+    return home / ".claude/projects"
+
+
+def session_groups(project: Path) -> dict[str, list[Path]]:
+    """{session id: [<id>.jsonl, <id>/]} for one project folder. Anything not
+    named like a session (memory/, notes, symlinks) is never included."""
+    groups: dict[str, list[Path]] = {}
+    for entry in sorted(project.iterdir()):
+        match = _SESSION_NAME_RE.match(entry.name)
+        if not match or entry.is_symlink() or entry.is_dir() == bool(match.group(2)):
+            continue
+        groups.setdefault(match.group(1), []).append(entry)
+    return groups
+
+
+def session_mtime(paths: list[Path]) -> float:
+    """When anything in the session last changed. Unknown counts as just now."""
+    times = [newest_mtime(p) for p in paths]
+    if any(t is None for t in times):
+        return dt.datetime.now().timestamp()
+    return max(times)
+
+
+def running_session_ids(home: Path) -> set[str]:
+    """Sessions whose Claude process is still alive, from ~/.claude/sessions/<pid>.json.
+    Only the process id and session id are used."""
+    running: set[str] = set()
+    for record in (home / ".claude/sessions").glob("*.json"):
+        try:
+            data = json.loads(record.read_text())
+            os.kill(int(data["pid"]), 0)
+        except PermissionError:
+            pass
+        except (OSError, OverflowError, ValueError, KeyError, TypeError):
+            continue
+        running.add(str(data.get("sessionId")))
+    return running
+
+
+def trash_sessions(cand: dict[str, Any], home: Path) -> tuple[list[str], list[str]]:
+    """Move the listed sessions that are still old and closed. The audit file is
+    not trusted: only session files of a real project folder can move."""
+    project = Path(cand.get("path") or "")
+    # An edited audit cannot make a chat used in the last day look old.
+    cutoff = min(cand.get("unchanged_since") or 0, dt.datetime.now().timestamp() - 86400)
+    if project.name == ".." or project.parent != claude_projects_dir(home) or project.is_symlink() or not project.is_dir() or not cand.get("unchanged_since"):
+        raise RuntimeError(f"{project} is not a Claude project folder; refusing")
+    groups = session_groups(project)
+    listed = {Path(p) for p in cand.get("sidecar_paths") or []}
+    moved: list[str] = []
+    handled: set[Path] = set()
+    running = running_session_ids(home)
+    for session_id, paths in groups.items():
+        wanted = [p for p in paths if p in listed]
+        if not wanted or session_id in running:
+            continue
+        try:
+            if session_mtime(paths) >= cutoff or any(open_paths_under(p, strict=True) for p in paths):
+                continue
+            for p in wanted:
+                moved.append(str(trash(p, home)))
+                handled.add(p)
+        except (CandidateBusy, OSError):
+            continue  # this session stays; the others, and what already moved, are still reported
+    return moved, sorted(str(p) for p in listed - handled)
 
 
 # ---------------------------------------------------------------------------
@@ -634,7 +724,8 @@ def _move_contents(src: Path, dst: Path, keep: set[Path]) -> None:
 # Apply
 # ---------------------------------------------------------------------------
 
-def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irreversible: str | None) -> dict[str, Any]:
+def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irreversible: str | None,
+                  confirm_history: str | None = None) -> dict[str, Any]:
     if confirm != CONFIRM_PHRASE:
         raise RuntimeError("Explicit confirmation is required: the agent must show the itemized audit first.")
     requested = list(dict.fromkeys(ids))
@@ -653,6 +744,15 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
             "Irreversible candidates were included (" + ", ".join(irreversible_ids) + ") "
             "without separate irreversible-deletion confirmation. Drop them from this call "
             "or pass --confirm-irreversible with explicit approval for exactly those IDs."
+        )
+
+    history_ids = [c["id"] for c in selected
+                   if c["risk"] == HISTORY or c["action"] == ACTION_TRASH_SESSIONS]
+    if history_ids and confirm_history != CONFIRM_HISTORY_PHRASE:
+        raise RuntimeError(
+            "Chat history was included (" + ", ".join(history_ids) + ") without its own "
+            "confirmation. Drop it from this call or pass --confirm-history with explicit "
+            "approval for exactly those IDs."
         )
 
     home = Path.home()
@@ -686,7 +786,7 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                     raise CandidateBusy("blocking process(es): " + "; ".join(relevant_busy[:5]))
 
             leave: list[Path] = []
-            if c.get("path"):
+            if c.get("path") and c["action"] != ACTION_TRASH_SESSIONS:
                 p = Path(c["path"])
                 validate_fingerprint(p, c.get("fingerprint"))
                 leave = paths_to_leave(p, c)
@@ -703,6 +803,15 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 result = {"id": c["id"], "result": "moved-to-trash", "paths": moved}
                 if leave:
                     result["left_in_place"] = [str(x) for x in leave]
+                results.append(result)
+
+            elif c["action"] == ACTION_TRASH_SESSIONS:
+                moved, left = trash_sessions(c, home)
+                if not moved:
+                    raise CandidateBusy("no listed session is still old, closed and inside its project folder")
+                result = {"id": c["id"], "result": "moved-to-trash", "paths": moved}
+                if left:
+                    result["left_in_place"] = left
                 results.append(result)
 
             elif c["action"] == ACTION_COMMAND:
@@ -807,10 +916,11 @@ def summary_lines(payload: dict[str, Any], *, top: int = 5) -> list[str]:
     """A short headline for the audit: how much could be freed, split by how
     safe it is, and the biggest items that are actually offered."""
     offered = [c for c in payload["candidates"]
-               if c["risk"] not in NEVER_MUTATE_RISKS and c["action"] != ACTION_REPORT_ONLY]
+               if c["risk"] not in NEVER_MUTATE_RISKS | {HISTORY} and c["action"] != ACTION_REPORT_ONLY]
     easy = [c for c in offered if c["risk"] in EASY_RISKS]
     careful = [c for c in offered if c["risk"] in CAREFUL_RISKS]
-    kept = [c for c in payload["candidates"] if c not in offered]
+    history = [c for c in payload["candidates"] if c["risk"] == HISTORY]
+    kept = [c for c in payload["candidates"] if c not in offered and c not in history]
 
     def total(items: list[dict[str, Any]]) -> str:
         return human_size(sum(c["bytes"] for c in items))
@@ -823,6 +933,7 @@ def summary_lines(payload: dict[str, Any], *, top: int = 5) -> list[str]:
         "",
         f"- **Safe to rebuild: {total(easy)}** in {count(easy)} (rebuilt or downloaded again when needed)",
         f"- **Needs a closer look: {total(careful)}** in {count(careful)} (local state is lost, or there is no undo)",
+        *([f"- **Old chat history: {total(history)}** in {count(history)} (needs its own yes)"] if history else []),
         f"- Listed but never cleaned: {total(kept)} in {count(kept)}",
         "",
         "Sizes can overlap on APFS, so treat the totals as estimates.",
@@ -858,7 +969,7 @@ def markdown_report(payload: dict[str, Any]) -> str:
             f"| `{c['id']}` | {c['ecosystem']} | {c['category']} | {c['risk']} | "
             f"{gibibytes(c['bytes'])} GiB | {target} | {c['action']} |"
         )
-    actionable = sum(c["bytes"] for c in candidates if c["risk"] not in NEVER_MUTATE_RISKS)
+    actionable = sum(c["bytes"] for c in candidates if c["risk"] not in NEVER_MUTATE_RISKS | {HISTORY})
     preserve = sum(c["bytes"] for c in candidates if c["risk"] in NEVER_MUTATE_RISKS)
     lines += [
         "",
@@ -911,7 +1022,10 @@ def carve_out_nested(candidates: list[Candidate]) -> list[Candidate]:
         parent.exclude_paths = sorted(set(parent.exclude_paths or []) | {cand.path for cand, _ in direct})
         parent.bytes = max(0, parent.bytes - sum(original[id(cand)] for cand, _ in direct))
         for cand, _ in direct:
-            parent.evidence.append(f"Leaves {cand.path} in place: it is listed separately as {cand.id}.")
+            note = (f"{cand.path} is counted separately as {cand.id}; removing this whole folder removes it too."
+                    if parent.risk == USERDATA else
+                    f"Leaves {cand.path} in place: it is listed separately as {cand.id}.")
+            parent.evidence.append(note)
     return candidates
 
 
@@ -923,7 +1037,7 @@ def build_audit_payload(candidates: list[Candidate], *, host_notes: dict[str, An
         "created_at": dt.datetime.now(dt.timezone.utc).isoformat(),
         "host": host_notes,
         "candidate_bytes": sum(c["bytes"] for c in cand_dicts),
-        "actionable_bytes": sum(c["bytes"] for c in cand_dicts if c["risk"] not in NEVER_MUTATE_RISKS),
+        "actionable_bytes": sum(c["bytes"] for c in cand_dicts if c["risk"] not in NEVER_MUTATE_RISKS | {HISTORY}),
         "bytes_by_risk": {
             risk: sum(c["bytes"] for c in cand_dicts if c["risk"] == risk)
             for risk in {c["risk"] for c in cand_dicts}

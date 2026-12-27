@@ -35,6 +35,10 @@ description: >-
   volume's own `.Trashes` — say so, and get separate approval before
   emptying (which purges the user's *entire* Trash, not just what this
   skill put there).
+- **Claude's own files** have two narrow exceptions to the `userdata` rule
+  below: its rebuildable caches (`claude:cache:*`, ordinary approval) and
+  chat sessions untouched for a while (`claude:history:*`, risk `history`,
+  which needs its own yes). See [references/user-data.md](references/user-data.md).
 - **Three risk tiers never get swept by a category approval, ever:**
   - `preserve` — pinned SDK components, in-use runtimes/wrapper versions,
     distributed archives, Docker volumes, anything of uncertain ownership.
@@ -81,6 +85,8 @@ no matter how the request is phrased.
    - Project-level artifacts (`node_modules`, `.dart_tool`, `Pods`,
      `target`, `build`, …) are **only found inside scan roots** — with
      none given, that whole category of candidates is empty, not guessed.
+   - Old Claude chats means untouched for 30 days; pass `--history-days N`
+     if the developer asks for a different age.
    - NDK pins, Gradle wrapper versions, and Node version pins are only
      "unused" relative to what was scanned: with no scan roots, every NDK
      and every Node version is preserved conservatively, exactly like the
@@ -175,6 +181,10 @@ later plain-language category request approves exactly the displayed set.
 
 Call out explicitly, every time:
 
+- Every `history` item, apart from the rest: how many sessions, their dates
+  and size, and that they need a separate yes because chats cannot be rebuilt.
+  Never open or quote a chat file. A "clean everything" approval does not
+  include them.
 - Every `userdata` item's size, with "never swept — see the user-data note
   below if you specifically want one of these gone."
 - Any `irreversible` item (a stale simulator runtime) with "this needs a
@@ -205,6 +215,10 @@ step 4. The script itself:
   (a single message can carry both the ordinary approval and the
   irreversible one as two distinct clauses; it does not need to be two
   separate messages).
+- Refuses every `history` ID **unless** `--confirm-history
+  I_APPROVED_DELETING_OLD_CHAT_HISTORY` is also passed. Pass it only when the
+  developer said yes to those chats specifically. A session resumed since the
+  audit stays and is listed under `left_in_place`.
 - Re-validates each candidate's identity and checks for a blocking process
   immediately before touching it, and **isolates failures per item**: one
   candidate that changed, vanished, or hit a live process is reported as
@@ -219,7 +233,7 @@ step 4. The script itself:
 - Reports space reclaimed **per affected volume**, separately from the
   summed candidate bytes — never assume they match.
 
-Never pass `--confirm`/`--confirm-irreversible` unless that approval is
+Never pass `--confirm`, `--confirm-irreversible` or `--confirm-history` unless that approval is
 actually present in the conversation; those flags are the agent attesting
 that it is, not something the developer types themselves.
 
@@ -246,6 +260,7 @@ that it is, not something the developer types themselves.
 - [ ] Every item has an exact size, a stable ID, and its evidence line
 - [ ] Candidate size and actually-reclaimed space reported separately, per volume
 - [ ] `preserve` and `userdata` items were never offered for a sweep
+- [ ] Any `history` item got its own, separately-stated approval
 - [ ] Any `irreversible` item got its own, separately-stated approval
 - [ ] A skipped item's reason was read and surfaced, not silently retried
 - [ ] Post-cleanup audit confirms only approved items changed

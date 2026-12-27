@@ -33,6 +33,7 @@ second message.
 | `regenerable` | Rebuilds/re-resolves with no real cost beyond time | Normal category approval |
 | `expensive` | Regenerable, but a real network re-download or long rebuild | Normal category approval — say the cost out loud |
 | `destructive` | Local state is lost, not just rebuild time (an AVD's app data, an old symbol set, superseded IDE settings) | Normal approval, but always name the loss plainly |
+| `history` | Old Claude chat sessions; they cannot be rebuilt | Normal approval **plus** `--confirm-history` |
 | `irreversible` | A supported delete API with no undo at all | Normal approval **plus** `--confirm-irreversible` |
 | `preserve` | Never a candidate, no matter what | Nothing — the script refuses it unconditionally |
 | `userdata` | Looks like a cache, is actually the developer's own work/download | Nothing via `--ids` — see [user-data.md](user-data.md) for the one separate path |
