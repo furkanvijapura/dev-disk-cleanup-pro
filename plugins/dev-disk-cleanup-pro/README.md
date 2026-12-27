@@ -27,7 +27,7 @@ Project folders such as `node_modules`, `build` or `Pods` are only looked for in
 - **Trash, not `rm -rf`.** Approved files move to the Trash. The only exceptions are a tool's own clean commands, such as `brew cleanup` or `go clean -cache`, which you see before they run.
 - **Checked again before each change.** If an item changed since the audit, or a running app is using it, that item is skipped and reported.
 - **Some things are never offered.** Files tracked in git, Docker volumes, lockfiles, credentials that sit next to a cache, and SDK versions your projects pin.
-- **Your own data is listed but never cleaned.** AI tool history and downloaded model weights are shown with their size, and that's all.
+- **Your own data is listed but never cleaned.** AI tool history and downloaded model weights are shown with their size, and that's all. The exception is Claude: its rebuildable caches are offered, and old chats can be moved to the Trash with a separate yes.
 - **Permanent deletions need their own yes.** Deleting a simulator runtime has no undo, so it needs separate approval. Emptying the Trash does too.
 
 Everything runs on your Mac. The plugin's scripts make no network requests and send nothing anywhere.

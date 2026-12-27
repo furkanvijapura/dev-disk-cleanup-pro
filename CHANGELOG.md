@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Clean up Claude's own caches.** App, browser pane and command line caches,
+  simulator builds and logs are now offered. Quit the Claude app first.
+- **Remove old Claude chats, if you say so.** Chats untouched for 30 days are
+  listed by project and need their own yes. Memory, sign-ins and settings are
+  never offered.
+
 ## 1.4.2 (2026-12-16)
 
 ### Added

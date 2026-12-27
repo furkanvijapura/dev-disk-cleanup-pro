@@ -12,7 +12,7 @@ This tool moves files on other people's machines, so every change has to keep th
 - **Trash, not delete.** Paths go to the Trash. Where a tool has its own clean command (`go clean -cache`, `conda clean`, `brew cleanup`), prefer that.
 - **Prove it's generated.** Never offer anything git tracks. A generic folder name (`build`, `dist`, `out`, `vendor`, `bin`, `obj`, `target`) also needs proof a tool made it: git ignores it, or it carries a `CACHEDIR.TAG`.
 - **Leave neighbours alone.** If credentials or settings live next to a cache (`~/.ivy2/.credentials`, `~/.composer/auth.json`), offer only the cache folder, never its parent.
-- **Say what it costs.** Every candidate gets an honest risk tier (`regenerable`, `expensive`, `destructive`, `irreversible`, `preserve`, `userdata`) and a plain-English regeneration cost.
+- **Say what it costs.** Every candidate gets an honest risk tier (`regenerable`, `expensive`, `destructive`, `irreversible`, `history`, `preserve`, `userdata`) and a plain-English regeneration cost.
 - **Users' own data is never swept.** Things that look like caches but hold someone's work (AI tool history, downloaded models) are `userdata`: listed, never offered.
 
 The full reasoning is in [`safety-model.md`](plugins/dev-disk-cleanup-pro/skills/dev-disk-cleanup/references/safety-model.md). If a change would weaken one of these rules, open an issue to discuss it first.
