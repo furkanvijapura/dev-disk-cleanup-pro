@@ -307,8 +307,8 @@ def _spawn_git(command: list[str], timeout: int = 600) -> subprocess.CompletedPr
 def run_git(root: Path, *args: str, hooks: bool = False, literal: bool = False,
             timeout: int = 600) -> subprocess.CompletedProcess:
     """Every git call goes through here, so git never runs a program named inside
-    the repository. The developer's global settings still apply. Hooks run only
-    for a commit the developer approved."""
+    the repository. No filter runs, and hooks run only for a commit the developer
+    approved. Other global settings still apply."""
     listed = _spawn_git(["git", "-C", str(root), "config", "--list", "--show-scope", "-z"], timeout)
     if listed.returncode != 0:
         return listed
@@ -324,10 +324,13 @@ def run_git(root: Path, *args: str, hooks: bool = False, literal: bool = False,
         options += ["maintenance.auto=false", "gc.auto=0"]
     parts = listed.stdout.split("\0")
     for scope, entry in zip(parts[::2], parts[1::2]):
-        if scope not in ("local", "worktree"):
-            continue
         section, _, rest = entry.split("\n", 1)[0].partition(".")
         name, _, key = rest.rpartition(".")
+        ours = scope in ("local", "worktree")  # the repository wrote it
+        # filters and hooks go whoever installed them: one such as git-lfs reads the repository's settings
+        off = section == "filter" or (section == "hook" and key == "command" and not hooks)
+        if not (ours or off):
+            continue
         if section == "includeif":  # it can apply somewhere else, such as a new worktree
             return refuse("includeIf")
         if "=" in name:
@@ -335,7 +338,7 @@ def run_git(root: Path, *args: str, hooks: bool = False, literal: bool = False,
         if section == "filter":  # an empty name is a filter too
             options += [f"filter.{name}.{k}=" for k in ("clean", "smudge", "process")]
             options.append(f"filter.{name}.required=false")
-        elif section == "hook" and key == "command" and not hooks:
+        elif section == "hook" and off:
             options.append(f"hook.{name}.command=true")
         elif section == "gpg" and key in ("program", "defaultkeycommand"):
             options.append("commit.gpgSign=false")

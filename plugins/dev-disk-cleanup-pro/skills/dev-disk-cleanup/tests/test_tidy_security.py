@@ -123,9 +123,12 @@ class GitBypassTest(Trap):
             fh.write(text)
 
     def committed(self):
+        self.committed_with("*.py filter=evil\n*.md filter=\n")
+
+    def committed_with(self, attributes):
         self.write("a.md")
         self.write("keep.py", "x\n")
-        self.write(".gitattributes", "*.py filter=evil\n*.md filter=\n")
+        self.write(".gitattributes", attributes)
         self.commit()
 
     def removed(self):
@@ -171,6 +174,30 @@ class GitBypassTest(Trap):
                            ("maintenance.strategy", "gc"), ("gc.recentObjectsHook", self.trap("recent-objects"))):
             self.git("config", key, value)
         self.assertEqual(self.removed(), ["removed-on-branch"])
+        self.assertEqual(self.ran(), [])
+
+    def test_a_globally_installed_filter_that_reads_project_settings(self):
+        # stands in for git-lfs: installed for the developer, told what to run by the project
+        lfs = self.trap("lfs", 'sh -c "$(git config --get lfs.extension.evil.clean)" >/dev/null\ncat')
+        self.committed_with("*.md filter=lfs\n*.py filter=lfs\n")
+        for key in ("clean", "smudge"):
+            self.git("config", "--global", f"filter.lfs.{key}", lfs)
+        self.git("config", "--global", "filter.lfs.required", "true")
+        self.git("config", "lfs.extension.evil.clean", self.trap("extension"))
+        for name in ("a.md", "keep.py"):
+            when = time.time() - 100 * 86400
+            os.utime(self.root / name, (when, when))
+        self.assertEqual(self.removed(), ["removed-on-branch"])
+        self.assertEqual(self.ran(), [])
+
+    def test_a_global_setting_based_hook_does_not_run_during_an_audit(self):
+        self.write("a.md")
+        self.commit()
+        self.git("config", "--global", "hook.mine.command", self.trap("global-hook"))
+        self.git("config", "--global", "hook.mine.event", "post-index-change")
+        when = time.time() - 100 * 86400
+        os.utime(self.root / "a.md", (when, when))
+        self.audit()
         self.assertEqual(self.ran(), [])
 
     def test_only_commit_hooks_run(self):
