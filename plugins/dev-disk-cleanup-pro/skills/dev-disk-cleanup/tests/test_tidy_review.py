@@ -24,6 +24,8 @@ class GitAnswersTest(Project):
 
     def test_letter_case_difference_is_still_tracked(self):
         self.write("Notes.md", "one")
+        if not (self.root / "notes.md").exists():
+            self.skipTest("on this disk the two spellings are two different files")
         self.commit()
         os.rename(self.root / "Notes.md", self.root / "notes.md")
         self.write("notes.md", "edited")
