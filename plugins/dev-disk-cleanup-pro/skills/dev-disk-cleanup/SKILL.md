@@ -11,12 +11,20 @@ description: >-
   node_modules/.venv/Pods/.gradle/DerivedData/target piling up, Docker
   Desktop eating storage, stale npm/pip/conda/Gradle/cargo caches, old
   simulator runtimes or AVDs, or wants a general "clean my dev machine" pass.
+  Also use for "tidy my project": finding unused files (old docs, JSON,
+  images, logs, backup copies) inside one project.
   Audit-first: a read-only report, then only the items the developer approves
   go to the macOS Trash. Replaces the older android-disk-cleanup,
   flutter-clean and xcode-disk-cleanup skills.
 ---
 
 # Dev Disk Cleanup Pro
+
+## Tidy my project
+
+If the developer asks to tidy a project or find unused files in it, follow
+[references/tidy-project.md](references/tidy-project.md) instead of the
+workflow below. It has its own script, report and approval rules.
 
 ## Safety contract
 
@@ -35,10 +43,11 @@ description: >-
   volume's own `.Trashes` — say so, and get separate approval before
   emptying (which purges the user's *entire* Trash, not just what this
   skill put there).
-- **Claude's own files** have two narrow exceptions to the `userdata` rule
-  below: its rebuildable caches (`claude:cache:*`, ordinary approval) and
-  chat sessions untouched for a while (`claude:history:*`, risk `history`,
-  which needs its own yes). See [references/user-data.md](references/user-data.md).
+- **AI tool files** have narrow exceptions to the `userdata` rule below, for
+  Claude, Codex, Cursor, Gemini CLI and Antigravity: rebuildable caches
+  (`*:cache:*`, ordinary approval), and old chats plus Cursor's spare database
+  (`*:history:*`, risk `history`, which needs its own yes). See
+  [references/user-data.md](references/user-data.md).
 - **Three risk tiers never get swept by a category approval, ever:**
   - `preserve` — pinned SDK components, in-use runtimes/wrapper versions,
     distributed archives, Docker volumes, anything of uncertain ownership.
@@ -85,7 +94,7 @@ no matter how the request is phrased.
    - Project-level artifacts (`node_modules`, `.dart_tool`, `Pods`,
      `target`, `build`, …) are **only found inside scan roots** — with
      none given, that whole category of candidates is empty, not guessed.
-   - Old Claude chats means untouched for 30 days; pass `--history-days N`
+   - Old AI tool chats means untouched for 30 days; pass `--history-days N`
      if the developer asks for a different age.
    - NDK pins, Gradle wrapper versions, and Node version pins are only
      "unused" relative to what was scanned: with no scan roots, every NDK

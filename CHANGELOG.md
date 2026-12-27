@@ -9,6 +9,12 @@
 - **Remove old Claude chats, if you say so.** Chats untouched for 30 days are
   listed by project and need their own yes. Memory, sign-ins and settings are
   never offered.
+- **The same for Codex, Cursor, Gemini CLI and Antigravity.** Rebuildable
+  caches and logs, old chats behind their own yes, and Cursor's spare chat
+  database, which is often the largest single file.
+- **Tidy my project.** Lists files that look unused in a project, with a reason
+  and a confidence. Approved files go to the Trash, or are removed on a new
+  branch for review when git keeps them.
 
 ## 1.4.2 (2026-12-16)
 

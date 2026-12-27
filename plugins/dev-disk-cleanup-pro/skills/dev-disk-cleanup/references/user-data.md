@@ -29,7 +29,7 @@ unconditionally**, before it even looks at whether the candidate still
 exists or what action was requested. Passing one of these IDs to `apply`
 is always a no-op reported as `skipped`, by design, not by omission.
 
-## The two exceptions, both for Claude only
+## The exceptions: caches and old chats
 
 The two whole Claude folders stay `userdata`. Inside them, and in Claude's
 cache and log folders, the audit offers:
@@ -50,6 +50,26 @@ Never offered: memory folders, sign-ins (cookies, `Local Storage`,
 `IndexedDB`, `Session Storage`, credential files), settings, skills, plugins
 and scheduled tasks. The virtual machine (`vm_bundles`) and linked-session
 notes (`side-session-notes`) are only counted in the Claude app folder's size.
+
+### Codex, Cursor, Gemini CLI and Antigravity
+
+The same two levels apply.
+
+- **Caches** (`regenerable`): `~/.codex/log`, Cursor's `Dawn*` caches and the
+  caches inside its `Partitions/`, and Antigravity's app caches. Cursor's other
+  caches come from the editor rules. Quit Cursor or Antigravity first.
+- **Old chats** (`history`, `--history-days`): Codex session and archived
+  session files, Gemini CLI `chats` folders, Cursor agent transcripts, and
+  Antigravity conversations with their notes and uploads.
+- **Cursor's spare database** (`cursor:history:database-backup`, `history`):
+  `state.vscdb.backup`, only while `state.vscdb` is beside it and Cursor is
+  closed. It is left alone when the live database is empty or less than half
+  the size of the spare. Cursor forum replies say it is safe to delete; there is no official
+  documentation.
+
+Never offered: `state.vscdb` itself (chats stored inside it stay), sign-ins,
+credentials, settings, rules, memory, knowledge, skills, plugins, extensions,
+MCP config and `~/.cursor/worktrees`.
 
 ## The one way to actually remove one
 

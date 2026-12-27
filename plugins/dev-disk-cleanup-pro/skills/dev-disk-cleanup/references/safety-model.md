@@ -33,7 +33,7 @@ second message.
 | `regenerable` | Rebuilds/re-resolves with no real cost beyond time | Normal category approval |
 | `expensive` | Regenerable, but a real network re-download or long rebuild | Normal category approval — say the cost out loud |
 | `destructive` | Local state is lost, not just rebuild time (an AVD's app data, an old symbol set, superseded IDE settings) | Normal approval, but always name the loss plainly |
-| `history` | Old Claude chat sessions; they cannot be rebuilt | Normal approval **plus** `--confirm-history` |
+| `history` | Old AI tool chats and Cursor's spare database; they cannot be rebuilt | Normal approval **plus** `--confirm-history` |
 | `irreversible` | A supported delete API with no undo at all | Normal approval **plus** `--confirm-irreversible` |
 | `preserve` | Never a candidate, no matter what | Nothing — the script refuses it unconditionally |
 | `userdata` | Looks like a cache, is actually the developer's own work/download | Nothing via `--ids` — see [user-data.md](user-data.md) for the one separate path |
@@ -189,7 +189,9 @@ intentional, lower-severity findings worth knowing about rather than
 ## Never touch, full stop (enforced in code, not just in prose)
 
 - Anything git tracks, anywhere under a candidate path — checked with
-  `git ls-files`, not by guessing from the name.
+  `git ls-files`, not by guessing from the name. The one exception is outside
+  the disk audit: [tidy-project.md](tidy-project.md) deletes approved, clean
+  tracked files on a new branch, leaving the working folder untouched.
 - A generic artifact name (`build`, `dist`, `out`, `vendor`, `bin`, `obj`,
   `target`) additionally needs proof a tool made it before it's trusted,
   since these names are also used for hand-written content in plenty of
