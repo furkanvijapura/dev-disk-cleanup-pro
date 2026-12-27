@@ -54,7 +54,7 @@ class GitAnswersTest(Project):
         path = self.tmp / "tidy.json"
         path.write_text(json.dumps(audit))
         (self.root / ".git/index").write_bytes(b"garbage")
-        result = tidy.apply(path, [audit["files"][0]["id"]], tidy.CONFIRM)
+        result = tidy.apply(path, [audit["files"][0]["id"]], tidy.CONFIRM, self.root)
         self.assertEqual(result["results"][0]["result"], "skipped")
         self.assertTrue((self.root / "a.md").exists())
 

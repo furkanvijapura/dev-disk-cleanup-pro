@@ -14,7 +14,7 @@ repositories.
 
 It writes `tidy.json` and `tidy-report.md` to `.tidy-audit/` in the project
 (`--output-dir` changes that). It refuses your home folder, stops if git cannot
-answer, and lists any file too large to search for mentions: tell the developer
+answer, never runs a program named in the repository's own git settings, and lists any file too large to search for mentions: tell the developer
 about those.
 
 ## 2. Judge the doubtful ones
@@ -44,6 +44,7 @@ new `tidy/YYYY-MM-DD` branch that is never pushed or merged.
 
 ```bash
 /usr/bin/python3 "${SKILL_DIR}/scripts/tidy.py" apply \
+  --project /path/to/project \
   --audit-file /path/to/project/.tidy-audit/tidy.json \
   --ids "<approved-id-1>" "<approved-id-2>" \
   --confirm I_APPROVED_THE_SELECTED_FILES

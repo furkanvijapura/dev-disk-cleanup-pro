@@ -11,12 +11,12 @@ from tidy_fixture import Project, tidy
 class Apply(Project):
     def run_apply(self, *rels, confirm=tidy.CONFIRM, edit=None):
         audit = self.audit()
-        by_rel = {f["rel"]: f["id"] for f in audit["files"]}
         if edit:
             edit(audit)
+        by_rel = {f["rel"]: f["id"] for f in audit["files"]}
         path = self.tmp / "tidy.json"
         path.write_text(json.dumps(audit))
-        result = tidy.apply(path, [by_rel.get(x, x) for x in rels], confirm)
+        result = tidy.apply(path, [by_rel.get(x, x) for x in rels], confirm, self.root)
         outcome = {x["id"]: x["result"] for x in result["results"]}
         return result["branch"], [outcome[by_rel.get(x, x)] for x in rels]
 
@@ -108,9 +108,12 @@ class ApplyTest(Apply):
         for target in (outside, self.root / ".env"):
             def redirect(audit, target=target):
                 st = target.stat()
-                audit["files"][0].update(path=str(target), size=st.st_size, mtime_ns=st.st_mtime_ns,
+                rel = os.path.relpath(target, self.root)
+                audit["files"][0].update(path=str(target), rel=rel, id=tidy.file_id(rel),
+                                         size=st.st_size, mtime_ns=st.st_mtime_ns,
                                          fingerprint={"device": st.st_dev, "inode": st.st_ino})
-            self.assertEqual(self.run_apply("a.md", edit=redirect)[1], ["skipped"])
+            rel = os.path.relpath(target, self.root)
+            self.assertEqual(self.run_apply(rel, edit=redirect)[1], ["skipped"])
             self.assertTrue(target.exists())
 
 

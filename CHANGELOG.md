@@ -21,6 +21,14 @@
 - **Questions come as options to pick.** When the skill needs your decision, it
   now shows choices with its recommendation first, instead of asking in text.
 
+### Fixed
+
+- **A project can no longer run programs while it is checked.** Settings stored
+  inside a project's git folder are switched off before git is asked anything.
+- **Committed folders stay when git cannot answer.** A damaged repository could
+  lead to files git keeps being offered for removal.
+- **Tidy my project works with relative paths**, such as `--project .`.
+
 ## 1.4.2 (2026-12-16)
 
 ### Added

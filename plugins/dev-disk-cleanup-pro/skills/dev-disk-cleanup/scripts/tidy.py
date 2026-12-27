@@ -4,7 +4,7 @@ approved ones. Untracked files go to the Trash; tracked ones are removed on a
 new branch for review.
 
   audit --project P [--output-dir D]     read-only; writes tidy.json and tidy-report.md
-  apply --audit-file F --ids ... --confirm I_APPROVED_THE_SELECTED_FILES
+  apply --project P --audit-file F --ids ... --confirm I_APPROVED_THE_SELECTED_FILES
 """
 
 from __future__ import annotations
@@ -43,20 +43,17 @@ class GitError(RuntimeError):
 
 def git(root: Path, *args: str) -> list[str]:
     """NUL-separated output of a git command. Raises GitError when it fails."""
-    command = ["git", "--literal-pathspecs", "-C", str(root), *args]
-    try:
-        result = subprocess.run(command, capture_output=True, timeout=600)
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise GitError(f"git {args[0]} did not run: {exc}")
+    result = c.run_git(root, *args, literal=True)
     if result.returncode != 0:
-        raise GitError(f"git {args[0]} failed: {os.fsdecode(result.stderr).strip()[:300]}")
-    return [os.fsdecode(x) for x in result.stdout.split(b"\0") if x]
+        raise GitError(f"git {args[0]} failed: {result.stderr.strip()[:300]}")
+    return [x for x in result.stdout.split("\0") if x]
 
 
 def true_path(path: Path) -> Path:
     """The path spelled the way the disk has it, whatever letter case was typed."""
+    path = path.resolve()
     out = Path(path.anchor)
-    for part in path.resolve().parts[1:]:
+    for part in path.parts[1:]:
         try:
             names = os.listdir(out)
         except OSError:
@@ -75,7 +72,7 @@ def repo_root(project: Path) -> Path | None:
 
 
 def has_commit(root: Path) -> bool:
-    return c.run(["git", "-C", str(root), "rev-parse", "--verify", "-q", "HEAD"]).returncode == 0
+    return c.run_git(root, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
 
 
 def git_states(root: Path, rels: list[str]) -> dict[str, tuple[str, str]]:
@@ -84,7 +81,7 @@ def git_states(root: Path, rels: list[str]) -> dict[str, tuple[str, str]]:
     if repo_root(root) is None:
         return {rel: ("nogit", rel) for rel in rels}
     tracked = set(git(root, "ls-files", "-z"))
-    edited = set(git(root, "diff", "--name-only", "--no-renames", "-z", "HEAD")) if has_commit(root) else tracked
+    edited = set(git(root, "diff", "--name-only", "--no-renames", "--ignore-submodules=all", "-z", "HEAD")) if has_commit(root) else tracked
     ignored = {_fold(x) for x in git(root, "ls-files", "-z", "-o", "-i", "--exclude-standard")}
     alike: dict[str, list[str]] = {}
     for name in tracked:
@@ -254,7 +251,7 @@ def commit_dates(root: Path) -> dict[str, float]:
     """{path: date of the last commit that touched it}, from one pass over the history."""
     if not has_commit(root):
         return {}
-    out = "\0".join(git(root, "-c", "core.quotePath=false", "log", "--format=%x00%ct", "--name-only"))
+    out = "\0".join(git(root, "-c", "core.quotePath=false", "log", "--no-renames", "--format=%x00%ct", "--name-only"))
     dates: dict[str, float] = {}
     stamp = 0.0
     for line in out.replace("\0", "\n\0").split("\n"):
@@ -267,12 +264,22 @@ def commit_dates(root: Path) -> dict[str, float]:
     return dates
 
 
-def build_audit(project: Path, out_dir: Path, now: float) -> dict:
+def project_folder(project: Path) -> Path:
+    """The project as the disk spells it, never the home folder or anything above it."""
     project = true_path(project)
-    out_dir = true_path(out_dir)
     home = true_path(Path.home())
     if project == home or project in home.parents:
         raise RuntimeError(f"{project} holds your whole home folder; name one project")
+    return project
+
+
+def file_id(rel: str) -> str:
+    return "tidy:" + hashlib.sha1(os.fsencode(rel)).hexdigest()[:10]
+
+
+def build_audit(project: Path, out_dir: Path, now: float) -> dict:
+    project = project_folder(project)
+    out_dir = true_path(out_dir)
     repo = repo_root(project)
     root = repo or project
     files = list_files(project, root)
@@ -327,7 +334,7 @@ def build_audit(project: Path, out_dir: Path, now: float) -> dict:
         if rating is None:
             continue
         out.append({
-            "id": "tidy:" + hashlib.sha1(os.fsencode(rel)).hexdigest()[:10], "path": str(path), "rel": rel,
+            "id": file_id(rel), "path": str(path), "rel": rel,
             "kind": kind, "confidence": rating[0], "reason": rating[1], "size": st.st_size,
             "mtime_ns": st.st_mtime_ns, "git": state, "fingerprint": c.path_fingerprint(path),
         })
@@ -348,7 +355,9 @@ def _recheck(record: dict, project: Path, root: Path) -> tuple[Path, str, str]:
         folders.append(folders[-1] / part)
     if path.name.startswith(".") or not r.kind_of(path.name) or r.is_protected(path.relative_to(root).as_posix()):
         raise RuntimeError("this file is never removed")
-    c.validate_fingerprint(path, record.get("fingerprint"))
+    if not record.get("fingerprint") or record["id"] != file_id(path.relative_to(root).as_posix()):
+        raise RuntimeError("this record does not match the audit of that file")
+    c.validate_fingerprint(path, record["fingerprint"])
     st = path.stat()
     if (st.st_size, st.st_mtime_ns) != (record["size"], record["mtime_ns"]):
         raise RuntimeError("changed since the audit")
@@ -360,9 +369,10 @@ def _recheck(record: dict, project: Path, root: Path) -> tuple[Path, str, str]:
 
 
 def _git_step(folder: Path, *args: str) -> None:
-    result = c.run(["git", "--literal-pathspecs", "-C", str(folder), *args], timeout=600)
+    result = c.run_git(folder, *args, hooks=True, literal=True)
     if result.returncode != 0:
-        raise RuntimeError(f"git {args[0]} failed: {(result.stderr or result.stdout).strip()[:300]}")
+        said = result.stderr or result.stdout
+        raise RuntimeError(f"git {args[0]} failed: {said.strip()[:300]}")
 
 
 def remove_on_branch(root: Path, rels: list[str]) -> str:
@@ -370,7 +380,7 @@ def remove_on_branch(root: Path, rels: list[str]) -> str:
     developer's folder and branch stay as they are. Never pushed or merged."""
     base = name = f"tidy/{dt.date.today().isoformat()}"
     number = 1
-    while c.run(["git", "-C", str(root), "rev-parse", "--verify", "-q", f"refs/heads/{name}"]).returncode == 0:
+    while c.run_git(root, "rev-parse", "--verify", "-q", f"refs/heads/{name}").returncode == 0:
         number += 1
         name = f"{base}-{number}"
     tmp = Path(tempfile.mkdtemp(prefix="tidy-"))
@@ -383,21 +393,23 @@ def remove_on_branch(root: Path, rels: list[str]) -> str:
         _git_step(work, "commit", "-q", "-m", f"chore(tidy): Remove {len(rels)} unused {files}")
         done = True
     finally:
-        c.run(["git", "-C", str(root), "worktree", "remove", "--force", str(work)])
+        c.run_git(root, "worktree", "remove", "--force", str(work))
         shutil.rmtree(tmp, ignore_errors=True)
         if not done:
-            c.run(["git", "-C", str(root), "branch", "-q", "-D", name])
+            c.run_git(root, "branch", "-q", "-D", name)
     return name
 
 
-def apply(audit_path: Path, ids: list[str], confirm: str) -> dict:
+def apply(audit_path: Path, ids: list[str], confirm: str, project: Path) -> dict:
     if confirm != CONFIRM:
         raise RuntimeError("Explicit confirmation is required: show the report and get approval first.")
     requested = list(dict.fromkeys(ids))
     if not requested:
         raise RuntimeError("At least one exact ID is required.")
     audit = json.loads(audit_path.read_text())
-    project = Path(audit["project"])
+    project = project_folder(project)
+    if true_path(Path(audit["project"])) != project:
+        raise RuntimeError(f"this audit is not for {project}; run the audit again")
     root = repo_root(project) or project
     by_id = {f["id"]: f for f in audit["files"]}
     results: dict[str, dict] = {}
@@ -445,8 +457,15 @@ def apply(audit_path: Path, ids: list[str], confirm: str) -> dict:
     return {"results": [results[i] for i in requested], "branch": branch}
 
 
+def shown(name: str) -> str:
+    """A name from disk as inline code on one line, so it cannot add lines or markup."""
+    one_line = "".join(repr(ch)[1:-1] if unicodedata.category(ch)[0] == "C"
+                       or unicodedata.category(ch) in ("Zl", "Zp") else ch for ch in name)
+    return "`" + one_line.replace("`", "'").replace("|", "\\|") + "`"
+
+
 def report(audit: dict) -> str:
-    lines = [f"# Unused files in {audit['project']}", "",
+    lines = [f"# Unused files in {shown(audit['project'])}", "",
              "Nothing has been changed. A file that nothing mentions is a clue, not proof."]
     for level in ORDER:
         found = [f for f in audit["files"] if f["confidence"] == level]
@@ -455,15 +474,14 @@ def report(audit: dict) -> str:
         lines += ["", f"## {level.title()} confidence ({len(found)})", "",
                   "| ID | File | Kind | Why | Size | Git |", "|---|---|---|---|---:|---|"]
         for f in found:
-            rel = f["rel"].replace("|", "\\|").replace("\n", " ")
-            lines.append(f"| `{f['id']}` | {rel} | {f['kind']} | {f['reason']} | "
+            lines.append(f"| `{f['id']}` | {shown(f['rel'])} | {f['kind']} | {f['reason']} | "
                          f"{c.human_size(f['size'])} | {f['git']} |")
     if not audit["files"]:
         lines += ["", "No unused files found."]
     if audit.get("unsearched"):
         lines += ["", "## Not searched", "",
                   "These files are too large to search, so a mention inside them would be missed:", ""]
-        lines += [f"- {name}" for name in audit["unsearched"]]
+        lines += [f"- {shown(name)}" for name in audit["unsearched"]]
     return "\n".join(lines) + "\n"
 
 
@@ -484,9 +502,10 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if not project.is_dir():
         print(f"error: {project} is not a folder", file=sys.stderr)
         return 1
-    home = true_path(Path.home())
-    if true_path(project) == home or true_path(project) in home.parents:
-        print(f"error: {project} holds your whole home folder; name one project", file=sys.stderr)
+    try:
+        project_folder(project)
+    except RuntimeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
         return 1
     out_dir = Path(args.output_dir).expanduser() if args.output_dir else project / OUTPUT_DIR
     if not args.output_dir and out_dir.is_symlink():
@@ -509,7 +528,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_apply(args: argparse.Namespace) -> int:
     try:
-        result = apply(Path(args.audit_file), args.ids, args.confirm)
+        result = apply(Path(args.audit_file), args.ids, args.confirm, Path(args.project).expanduser())
     except (RuntimeError, OSError, ValueError, KeyError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -529,6 +548,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit.set_defaults(func=cmd_audit)
 
     apply_ = sub.add_parser("apply", help="Remove exactly the approved IDs.")
+    apply_.add_argument("--project", required=True)
     apply_.add_argument("--audit-file", required=True)
     apply_.add_argument("--ids", nargs="+", required=True)
     apply_.add_argument("--confirm", default="")
