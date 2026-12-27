@@ -20,6 +20,23 @@ description: >-
 
 # Dev Disk Cleanup Pro
 
+## How to ask the developer
+
+Whenever you need a decision (what to remove, a separate yes, which folders to
+scan), ask with your agent's option sheet (`AskUserQuestion` in Claude Code).
+Never write the question as ordinary text or as a draft list of questions.
+
+- Put your recommendation first, mark it "(Recommended)" and give the reason in
+  one line.
+- Each option says what it will do: which items, how much space, and whether it
+  can be undone.
+- One decision per question. Old chats, simulator runtimes and emptying the
+  Trash each get their own; never bundle them with the ordinary approval.
+- The picked option approves exactly what it names. No answer means nothing
+  happens.
+- Only if your agent has no option sheet, give the same options as a short
+  numbered list, recommendation first.
+
 ## Tidy my project
 
 If the developer asks to tidy a project or find unused files in it, follow

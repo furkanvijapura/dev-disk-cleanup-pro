@@ -16,6 +16,11 @@
   and a confidence. Approved files go to the Trash, or are removed on a new
   branch for review when git keeps them.
 
+### Changed
+
+- **Questions come as options to pick.** When the skill needs your decision, it
+  now shows choices with its recommendation first, instead of asking in text.
+
 ## 1.4.2 (2026-12-16)
 
 ### Added

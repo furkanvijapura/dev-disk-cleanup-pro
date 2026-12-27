@@ -29,7 +29,8 @@ about those.
 ## 3. Show and get approval
 
 Show each file with its reason and confidence. Say plainly that "nothing
-mentions it" is a clue, not proof.
+mentions it" is a clue, not proof. Ask which files with the option sheet, as
+"How to ask the developer" in SKILL.md describes.
 
 The developer approves specific files, or a whole group after seeing it ("all
 the High ones" means exactly those shown). Low files must be named one by one.
