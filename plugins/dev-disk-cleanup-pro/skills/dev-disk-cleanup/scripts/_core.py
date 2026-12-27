@@ -113,6 +113,9 @@ NEVER_MUTATE_RISKS = {PRESERVE, USERDATA}
 # Matched even against our own parent processes: the Claude desktop app can be
 # the thing running this script, and its caches must not move under it.
 CLAUDE_APP_BLOCKERS = [r"/Claude\.app/Contents/MacOS/Claude($| -)"]
+CURSOR_BLOCKERS = [r"/Cursor\.app/Contents/MacOS/Cursor($| )"]
+ANTIGRAVITY_BLOCKERS = [r"/Antigravity\.app/Contents/MacOS/"]
+HOST_APP_BLOCKERS = CLAUDE_APP_BLOCKERS + CURSOR_BLOCKERS + ANTIGRAVITY_BLOCKERS
 
 ACTION_TRASH = "trash-path"
 ACTION_COMMAND = "run-command"          # a supported CLI clean command, not a raw delete
@@ -396,6 +399,8 @@ class Candidate:
     keep_if_open: list[str] | None = None    # files inside path that may stay open; left in place if they are
     exclude_paths: list[str] | None = None   # inside path, owned by another candidate; never moved by this one
     unchanged_since: float | None = None     # history: a session changed after this time stays
+    requires_path: str | None = None          # apply skips the item when this is gone
+    requires_bytes: int | None = None         # or has become smaller than this
 
     def to_dict(self) -> dict[str, Any]:
         return dataclasses.asdict(self)
@@ -420,6 +425,8 @@ def make_candidate(
     bytes_override: int | None = None,
     keep_if_open: list[Path] | None = None,
     unchanged_since: float | None = None,
+    requires_path: Path | None = None,
+    requires_bytes: int | None = None,
 ) -> Candidate:
     size = bytes_override if bytes_override is not None else (directory_size(path) if path else 0)
     fp = path_fingerprint(path) if path else None
@@ -442,6 +449,8 @@ def make_candidate(
         fingerprint=fp,
         keep_if_open=[str(p) for p in keep_if_open] if keep_if_open else None,
         unchanged_since=unchanged_since,
+        requires_path=str(requires_path) if requires_path else None,
+        requires_bytes=requires_bytes,
     )
 
 
@@ -506,7 +515,7 @@ def blocking_processes(patterns: Iterable[str]) -> list[str]:
     ancestors = _ancestor_pids(table)
     hits: list[str] = []
     for pid, _ppid, comm, args in table:
-        if pid in ancestors and not any(p.pattern in CLAUDE_APP_BLOCKERS and p.search(args) for p in compiled):
+        if pid in ancestors and not any(p.pattern in HOST_APP_BLOCKERS and p.search(args) for p in compiled):
             continue
         if any(marker in args for marker in _SELF_SIGNATURE_MARKERS):
             continue
@@ -565,7 +574,7 @@ def paths_to_leave(path: Path, cand: dict[str, Any]) -> list[Path]:
 
 
 # ---------------------------------------------------------------------------
-# Claude chat sessions
+# Chat sessions
 # ---------------------------------------------------------------------------
 
 _SESSION_NAME_RE = re.compile(r"^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\.jsonl)?$")
@@ -613,17 +622,20 @@ def running_session_ids(home: Path) -> set[str]:
 
 def trash_sessions(cand: dict[str, Any], home: Path) -> tuple[list[str], list[str]]:
     """Move the listed sessions that are still old and closed. The audit file is
-    not trusted: only session files of a real project folder can move."""
+    not trusted: only sessions of a known chat folder can move."""
+    import _sessions  # imported here: _sessions imports this module
+
     project = Path(cand.get("path") or "")
     # An edited audit cannot make a chat used in the last day look old.
     cutoff = min(cand.get("unchanged_since") or 0, dt.datetime.now().timestamp() - 86400)
-    if project.name == ".." or project.parent != claude_projects_dir(home) or project.is_symlink() or not project.is_dir() or not cand.get("unchanged_since"):
-        raise RuntimeError(f"{project} is not a Claude project folder; refusing")
-    groups = session_groups(project)
+    kind = next((k for k, folder in _sessions.chat_folders(home) if folder == project), None)
+    if kind is None or not cand.get("unchanged_since"):
+        raise RuntimeError(f"{project} is not a known chat folder; refusing")
+    groups = _sessions.groups(kind, project)
     listed = {Path(p) for p in cand.get("sidecar_paths") or []}
     moved: list[str] = []
     handled: set[Path] = set()
-    running = running_session_ids(home)
+    running = running_session_ids(home) if kind == "claude" else set()
     for session_id, paths in groups.items():
         wanted = [p for p in paths if p in listed]
         if not wanted or session_id in running:
@@ -784,6 +796,11 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 relevant_busy = blocking_processes(item_patterns)
                 if relevant_busy:
                     raise CandidateBusy("blocking process(es): " + "; ".join(relevant_busy[:5]))
+
+            required = c.get("requires_path")
+            if required and (not Path(required).is_file()
+                             or Path(required).stat().st_size < (c.get("requires_bytes") or 0)):
+                raise CandidateBusy(f"{required} is gone or much smaller, so this has to stay")
 
             leave: list[Path] = []
             if c.get("path") and c["action"] != ACTION_TRASH_SESSIONS:

@@ -32,11 +32,12 @@ import rec_editors
 import rec_git_os
 import rec_userdata
 import rec_claude
+import rec_ai_tools
 
 RECOGNIZERS = [
     rec_xcode, rec_android, rec_flutter_dart, rec_react_native,
     rec_project_artifacts, rec_pkg_managers, rec_containers,
-    rec_editors, rec_git_os, rec_claude, rec_userdata,
+    rec_editors, rec_git_os, rec_claude, rec_ai_tools, rec_userdata,
 ]
 
 
@@ -47,7 +48,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     errors: list[str] = []
     for module in RECOGNIZERS:
         try:
-            extra = {"history_days": args.history_days} if module is rec_claude else {}
+            extra = {"history_days": args.history_days} if module in (rec_claude, rec_ai_tools) else {}
             candidates += module.inspect(home, scan_roots, **extra)
         except Exception as exc:  # a single misbehaving recognizer must not blank the audit
             errors.append(f"{module.__name__}: {exc}")
@@ -115,7 +116,7 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--scan-root", action="append", help="A project root to scan; repeatable.")
     audit.add_argument("--output-dir", required=True)
     audit.add_argument("--history-days", type=positive_days, default=30,
-                       help="Offer Claude chat sessions untouched for this many days.")
+                       help="Offer AI tool chat sessions untouched for this many days.")
     audit.set_defaults(func=cmd_audit)
 
     apply_ = sub.add_parser("apply", help="Apply exactly the given candidate IDs.")
