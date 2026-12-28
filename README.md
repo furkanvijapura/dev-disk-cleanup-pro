@@ -34,6 +34,7 @@ Why I built it, and the rules it never breaks: [I built an audit-first disk clea
 - [Development](#development)
 - [Contributing](#contributing)
 - [License](#license)
+- [Support the project](#-support-the-project)
 
 ## What it cleans
 
@@ -256,3 +257,24 @@ Pull requests are welcome, from one-line fixes to whole new ecosystems. The easi
 [MIT](LICENSE) © 2026 Furkan Vijapura
 
 This tool moves files on your machine. It's careful, but read what it proposes before you approve it, and keep backups of anything that matters.
+
+## 💖 Support the project
+
+Got some gigabytes back? Here is how to pass it on:
+
+- ⭐ **[Star this repository](https://github.com/furkanvijapura/dev-disk-cleanup-pro)** so other developers can find it
+- 🍴 **[Fork it](https://github.com/furkanvijapura/dev-disk-cleanup-pro/fork)** and add the cache the audit missed on your machine
+- 🐛 **[Report a bug or suggest a feature](https://github.com/furkanvijapura/dev-disk-cleanup-pro/issues/new/choose)**
+- 💬 **Spread the word**: send it to a friend whose disk is always full
+
+---
+
+<p align="center">
+  <b>Made with 💜 by Furkan Vijapura</b>
+</p>
+
+<p align="center">
+  <a href="https://dev.to/furkanvijapura/i-built-an-audit-first-disk-cleaner-for-developer-macs-50f1">Read the story</a> ·
+  <a href="https://github.com/furkanvijapura/dev-disk-cleanup-pro/releases">Releases</a> ·
+  <a href="https://github.com/furkanvijapura/dev-disk-cleanup-pro/issues">Report an issue</a>
+</p>
