@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Clean up Claude's own caches.** App, browser pane and command line caches,
+  simulator builds and logs are now offered. Quit the Claude app first.
+- **Remove old Claude chats, if you say so.** Chats untouched for 30 days are
+  listed by project and need their own yes. Memory, sign-ins and settings are
+  never offered.
+- **The same for Codex, Cursor, Gemini CLI and Antigravity.** Rebuildable
+  caches and logs, old chats behind their own yes, and Cursor's spare chat
+  database, which is often the largest single file.
+- **Tidy my project.** Lists files that look unused in a project, with a reason
+  and a confidence. Approved files go to the Trash, or are removed on a new
+  branch for review when git keeps them.
+
+### Changed
+
+- **Questions come as options to pick.** When the skill needs your decision, it
+  now shows choices with its recommendation first, instead of asking in text.
+
+### Fixed
+
+- **A project can no longer run programs while it is checked.** Settings stored
+  inside a project's git folder are switched off before git is asked anything.
+- **Committed folders stay when git cannot answer.** A damaged repository could
+  lead to files git keeps being offered for removal.
+- **Tidy my project works with relative paths**, such as `--project .`.
+
 ## 1.4.2 (2026-12-16)
 
 ### Added

@@ -11,12 +11,37 @@ description: >-
   node_modules/.venv/Pods/.gradle/DerivedData/target piling up, Docker
   Desktop eating storage, stale npm/pip/conda/Gradle/cargo caches, old
   simulator runtimes or AVDs, or wants a general "clean my dev machine" pass.
+  Also use for "tidy my project": finding unused files (old docs, JSON,
+  images, logs, backup copies) inside one project.
   Audit-first: a read-only report, then only the items the developer approves
   go to the macOS Trash. Replaces the older android-disk-cleanup,
   flutter-clean and xcode-disk-cleanup skills.
 ---
 
 # Dev Disk Cleanup Pro
+
+## How to ask the developer
+
+Whenever you need a decision (what to remove, a separate yes, which folders to
+scan), ask with your agent's option sheet (`AskUserQuestion` in Claude Code).
+Never write the question as ordinary text or as a draft list of questions.
+
+- Put your recommendation first, mark it "(Recommended)" and give the reason in
+  one line.
+- Each option says what it will do: which items, how much space, and whether it
+  can be undone.
+- One decision per question. Old chats, simulator runtimes and emptying the
+  Trash each get their own; never bundle them with the ordinary approval.
+- The picked option approves exactly what it names. No answer means nothing
+  happens.
+- Only if your agent has no option sheet, give the same options as a short
+  numbered list, recommendation first.
+
+## Tidy my project
+
+If the developer asks to tidy a project or find unused files in it, follow
+[references/tidy-project.md](references/tidy-project.md) instead of the
+workflow below. It has its own script, report and approval rules.
 
 ## Safety contract
 
@@ -35,6 +60,11 @@ description: >-
   volume's own `.Trashes` — say so, and get separate approval before
   emptying (which purges the user's *entire* Trash, not just what this
   skill put there).
+- **AI tool files** have narrow exceptions to the `userdata` rule below, for
+  Claude, Codex, Cursor, Gemini CLI and Antigravity: rebuildable caches
+  (`*:cache:*`, ordinary approval), and old chats plus Cursor's spare database
+  (`*:history:*`, risk `history`, which needs its own yes). See
+  [references/user-data.md](references/user-data.md).
 - **Three risk tiers never get swept by a category approval, ever:**
   - `preserve` — pinned SDK components, in-use runtimes/wrapper versions,
     distributed archives, Docker volumes, anything of uncertain ownership.
@@ -81,6 +111,8 @@ no matter how the request is phrased.
    - Project-level artifacts (`node_modules`, `.dart_tool`, `Pods`,
      `target`, `build`, …) are **only found inside scan roots** — with
      none given, that whole category of candidates is empty, not guessed.
+   - Old AI tool chats means untouched for 30 days; pass `--history-days N`
+     if the developer asks for a different age.
    - NDK pins, Gradle wrapper versions, and Node version pins are only
      "unused" relative to what was scanned: with no scan roots, every NDK
      and every Node version is preserved conservatively, exactly like the
@@ -175,6 +207,10 @@ later plain-language category request approves exactly the displayed set.
 
 Call out explicitly, every time:
 
+- Every `history` item, apart from the rest: how many sessions, their dates
+  and size, and that they need a separate yes because chats cannot be rebuilt.
+  Never open or quote a chat file. A "clean everything" approval does not
+  include them.
 - Every `userdata` item's size, with "never swept — see the user-data note
   below if you specifically want one of these gone."
 - Any `irreversible` item (a stale simulator runtime) with "this needs a
@@ -205,6 +241,10 @@ step 4. The script itself:
   (a single message can carry both the ordinary approval and the
   irreversible one as two distinct clauses; it does not need to be two
   separate messages).
+- Refuses every `history` ID **unless** `--confirm-history
+  I_APPROVED_DELETING_OLD_CHAT_HISTORY` is also passed. Pass it only when the
+  developer said yes to those chats specifically. A session resumed since the
+  audit stays and is listed under `left_in_place`.
 - Re-validates each candidate's identity and checks for a blocking process
   immediately before touching it, and **isolates failures per item**: one
   candidate that changed, vanished, or hit a live process is reported as
@@ -219,7 +259,7 @@ step 4. The script itself:
 - Reports space reclaimed **per affected volume**, separately from the
   summed candidate bytes — never assume they match.
 
-Never pass `--confirm`/`--confirm-irreversible` unless that approval is
+Never pass `--confirm`, `--confirm-irreversible` or `--confirm-history` unless that approval is
 actually present in the conversation; those flags are the agent attesting
 that it is, not something the developer types themselves.
 
@@ -246,6 +286,7 @@ that it is, not something the developer types themselves.
 - [ ] Every item has an exact size, a stable ID, and its evidence line
 - [ ] Candidate size and actually-reclaimed space reported separately, per volume
 - [ ] `preserve` and `userdata` items were never offered for a sweep
+- [ ] Any `history` item got its own, separately-stated approval
 - [ ] Any `irreversible` item got its own, separately-stated approval
 - [ ] A skipped item's reason was read and surfaced, not silently retried
 - [ ] Post-cleanup audit confirms only approved items changed
