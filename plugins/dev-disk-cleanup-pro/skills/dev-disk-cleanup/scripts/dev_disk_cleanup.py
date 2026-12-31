@@ -49,6 +49,8 @@ def cmd_audit(args: argparse.Namespace) -> int:
     for module in RECOGNIZERS:
         try:
             extra = {"history_days": args.history_days} if module in (rec_claude, rec_ai_tools) else {}
+            if module is rec_project_artifacts:
+                extra = {"cache_days": args.cache_days}
             candidates += module.inspect(home, scan_roots, **extra)
         except Exception as exc:  # a single misbehaving recognizer must not blank the audit
             errors.append(f"{module.__name__}: {exc}")
@@ -117,6 +119,8 @@ def build_parser() -> argparse.ArgumentParser:
     audit.add_argument("--output-dir", required=True)
     audit.add_argument("--history-days", type=positive_days, default=30,
                        help="Offer AI tool chat sessions untouched for this many days.")
+    audit.add_argument("--cache-days", type=positive_days, default=30,
+                       help="Offer old Flutter build caches unchanged for this many days.")
     audit.set_defaults(func=cmd_audit)
 
     apply_ = sub.add_parser("apply", help="Apply exactly the given candidate IDs.")

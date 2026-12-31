@@ -26,9 +26,11 @@ frontend and mobile research both converged on independently:
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
 import fnmatch
 import hashlib
 import os
+import time
 from pathlib import Path
 
 import _core as c
@@ -36,6 +38,8 @@ import _core as c
 GENERIC_NAMES = {"build", "dist", "out", "vendor", "bin", "obj", "target"}
 
 STALE_DAYS_DEFAULT = 14
+
+CACHE_DAYS_DEFAULT = 30
 
 LOG_FLOOR = 50 * 1024 * 1024
 
@@ -136,7 +140,7 @@ ECOSYSTEM_RULES: list[tuple[str, set[str], list[str | Art], str, int]] = [
 ]
 
 
-def inspect(home: Path, scan_roots: list[Path]) -> list[c.Candidate]:
+def inspect(home: Path, scan_roots: list[Path], cache_days: int = CACHE_DAYS_DEFAULT) -> list[c.Candidate]:
     out: list[c.Candidate] = []
     if not scan_roots:
         return out
@@ -148,8 +152,39 @@ def inspect(home: Path, scan_roots: list[Path]) -> list[c.Candidate]:
         _walk(root, ECOSYSTEM_RULES, 7, hits)
     for eco, markers, artifacts, regen, stale_days in ECOSYSTEM_RULES:
         for project in hits[eco]:
-            out += _project_candidates(project, eco, artifacts, regen, stale_days)
+            found = _project_candidates(project, eco, artifacts, regen, stale_days)
+            out += found
+            # a project in use keeps its tool folder, but its old build caches can still go
+            if eco == "flutter-dart" and str(project / ".dart_tool") not in {x.path for x in found}:
+                out += _old_build_caches(project, cache_days)
     return out
+
+
+def _old_build_caches(project: Path, days: int) -> list[c.Candidate]:
+    folder = project / ".dart_tool" / "flutter_build"
+    if folder.is_symlink() or folder.parent.is_symlink() or not folder.is_dir() or c.git_tracks_anything_under(folder):
+        return []
+    cutoff = time.time() - days * 86400
+    caches = {path: c.session_mtime([path]) for path in c.build_caches(folder)}
+    old = [path for path, changed in caches.items() if changed < cutoff]
+    if not old:
+        return []
+    first, last = (dt.date.fromtimestamp(t).isoformat() for t in (min(caches[p] for p in old),
+                                                                   max(caches[p] for p in old)))
+    path_hash = hashlib.sha1(str(project).encode()).hexdigest()[:8]
+    return [c.make_candidate(
+        id=f"project:flutter-dart:{project.name}-{path_hash}:old-builds",
+        category="old Flutter build caches", ecosystem="flutter-dart",
+        label=f"{project.name}/.dart_tool/flutter_build ({len(old)} old builds)", path=folder,
+        risk=c.REGENERABLE, action=c.ACTION_TRASH_OLD_BUILDS,
+        reason=f"Nothing in these has changed for over {days} days.",
+        evidence=[f"Project: {project}",
+                  f"{len(old)} of {len(caches)} build caches, last changed between {first} and {last}. "
+                  "Newer ones stay."],
+        regeneration_cost="Flutter rebuilds one the next time that build is run, so that build is slower once.",
+        sidecar_paths=old, unchanged_since=cutoff,
+        bytes_override=sum(c.directory_size(p) for p in old),
+    )]
 
 
 def _is_marker(name: str, markers: set[str]) -> bool:

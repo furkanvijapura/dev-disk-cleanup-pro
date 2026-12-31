@@ -142,6 +142,16 @@ EAS local build directories clean themselves up by default
 are not separately recognized here; if one turns up, it's a plain
 leftover temp directory and safe to point out by hand.
 
+## Old Flutter build caches
+
+Flutter keeps one folder per build setup in `.dart_tool/flutter_build/` and
+rarely removes any, so a busy project can hold dozens. Those unchanged for 30
+days (`--cache-days`) are listed as one `regenerable` item per project, even
+when the project is in use or has uncommitted work; newer ones stay. Apply
+checks each folder again: one rebuilt or open since the audit stays. An idle
+project is offered its whole `.dart_tool` instead. Nothing is listed if git
+tracks any of it.
+
 ## Shared project-artifact engine (`rec_project_artifacts.py`)
 
 Every marker-file-based ecosystem (`node`, `gatsby`, `flutter-dart`,

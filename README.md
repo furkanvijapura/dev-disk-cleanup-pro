@@ -42,7 +42,7 @@ Why I built it, and the rules it never breaks: [I built an audit-first disk clea
 |---|---|
 | **Xcode** | DerivedData, iOS DeviceSupport, simulator runtimes and devices, archives, SwiftPM / CocoaPods / Carthage caches |
 | **Android** | NDKs, AVDs, system images, emulator, Gradle caches and wrappers, old Android Studio caches, Kotlin/Native |
-| **Flutter / Dart, React Native** | `.dart_tool`, pub cache, Metro / Expo / Watchman caches |
+| **Flutter / Dart, React Native** | `.dart_tool`, old Flutter build caches (even in projects you are working on), pub cache, Metro / Expo / Watchman caches |
 | **Web / JS** | stale `node_modules` and framework build caches (Next, Nuxt, Vite, Turbo, Angular, Gatsby, Docusaurus…), npm / yarn / pnpm / bun / deno stores, TypeScript and Prisma caches, Playwright / Puppeteer / Cypress browsers, nvm Node versions no project uses |
 | **Python and research** | project virtualenvs, `.tox`, pytest / mypy / ruff caches, Jupyter checkpoints, pip / uv / Poetry / Pipenv / PDM / pre-commit caches, the Conda package cache (through `conda clean`) |
 | **Backend** | Ruby `vendor/bundle` and oversized Rails logs, Composer cache and Laravel logs, Elixir `_build` / `deps`, Scala `target` / Metals / Bloop and Coursier, Rust `target`, Go, JVM, .NET and CMake build output |
