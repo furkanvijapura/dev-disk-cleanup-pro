@@ -113,6 +113,9 @@ no matter how the request is phrased.
      none given, that whole category of candidates is empty, not guessed.
    - Old AI tool chats means untouched for 30 days; pass `--history-days N`
      if the developer asks for a different age.
+   - Old Flutter build caches (`.dart_tool/flutter_build/*`) are offered even
+     in a project in use, once unchanged for 30 days; `--cache-days N` changes
+     the age.
    - NDK pins, Gradle wrapper versions, and Node version pins are only
      "unused" relative to what was scanned: with no scan roots, every NDK
      and every Node version is preserved conservatively, exactly like the

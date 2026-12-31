@@ -122,6 +122,7 @@ ACTION_COMMAND = "run-command"          # a supported CLI clean command, not a r
 ACTION_SIMCTL_RUNTIME_DELETE = "simctl-runtime-delete"
 ACTION_SIMCTL_DEVICE_DELETE = "simctl-device-delete"
 ACTION_TRASH_SESSIONS = "trash-sessions"  # old chat sessions inside one project folder
+ACTION_TRASH_OLD_BUILDS = "trash-old-builds"  # old per-build caches inside one Flutter project
 ACTION_REPORT_ONLY = "report-only"
 
 
@@ -712,6 +713,44 @@ def trash_sessions(cand: dict[str, Any], home: Path) -> tuple[list[str], list[st
 
 
 # ---------------------------------------------------------------------------
+# Old build caches
+# ---------------------------------------------------------------------------
+
+def build_caches(folder: Path) -> list[Path]:
+    """The real folders directly inside a flutter_build folder, one per build setup."""
+    try:
+        return sorted(e for e in folder.iterdir() if e.is_dir() and not e.is_symlink())
+    except OSError:
+        return []
+
+
+def trash_old_builds(cand: dict[str, Any], home: Path) -> tuple[list[str], list[str]]:
+    """Move the listed build caches that are still old and closed. The audit file is
+    not trusted: only folders found inside a Flutter project's cache can move."""
+    folder = Path(cand.get("path") or "")
+    if ((folder.parent.name, folder.name) != (".dart_tool", "flutter_build")
+            or folder.is_symlink() or folder.parent.is_symlink()
+            or not (folder.parent.parent / "pubspec.yaml").is_file()
+            or not cand.get("unchanged_since") or git_tracks_anything_under(folder)):
+        raise RuntimeError(f"{folder} is not a Flutter build cache folder; refusing")
+    # An edited audit cannot make a cache used in the last day look old.
+    cutoff = min(cand["unchanged_since"], dt.datetime.now().timestamp() - 86400)
+    in_use = [canonical_path(Path(p)) for p in open_paths_under(folder, strict=True)]
+    listed = {Path(p) for p in cand.get("sidecar_paths") or []}
+    moved: list[str] = []
+    handled: set[Path] = set()
+    for cache in build_caches(folder):
+        if cache not in listed or session_mtime([cache]) >= cutoff or any(is_within(p, canonical_path(cache)) for p in in_use):
+            continue
+        try:
+            moved.append(str(trash(cache, home)))
+            handled.add(cache)
+        except (CandidateBusy, OSError):
+            continue  # this one stays; the others are still reported
+    return moved, sorted(str(p) for p in listed - handled)
+
+
+# ---------------------------------------------------------------------------
 # Trash
 # ---------------------------------------------------------------------------
 
@@ -863,7 +902,7 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 raise CandidateBusy(f"{required} is gone or much smaller, so this has to stay")
 
             leave: list[Path] = []
-            if c.get("path") and c["action"] != ACTION_TRASH_SESSIONS:
+            if c.get("path") and c["action"] not in (ACTION_TRASH_SESSIONS, ACTION_TRASH_OLD_BUILDS):
                 p = Path(c["path"])
                 validate_fingerprint(p, c.get("fingerprint"))
                 leave = paths_to_leave(p, c)
@@ -886,6 +925,15 @@ def apply_cleanup(audit_path: Path, ids: list[str], *, confirm: str, confirm_irr
                 moved, left = trash_sessions(c, home)
                 if not moved:
                     raise CandidateBusy("no listed session is still old, closed and inside its project folder")
+                result = {"id": c["id"], "result": "moved-to-trash", "paths": moved}
+                if left:
+                    result["left_in_place"] = left
+                results.append(result)
+
+            elif c["action"] == ACTION_TRASH_OLD_BUILDS:
+                moved, left = trash_old_builds(c, home)
+                if not moved:
+                    raise CandidateBusy("no listed build cache is still old, closed and inside its project")
                 result = {"id": c["id"], "result": "moved-to-trash", "paths": moved}
                 if left:
                     result["left_in_place"] = left

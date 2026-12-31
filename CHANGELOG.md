@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Old Flutter build caches can go while you work on a project.** Ones
+  unchanged for 30 days are offered, newer ones stay, and `--cache-days`
+  changes the age.
+
 ## 1.5.0 (2026-12-28)
 
 ### Added
