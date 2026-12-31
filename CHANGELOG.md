@@ -1,14 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Added
-
-- **Old Flutter build caches can go while you work on a project.** Ones
-  unchanged for 30 days are offered, newer ones stay, and `--cache-days`
-  changes the age.
-
-## 1.5.0 (2026-12-28)
+## 1.5.0 (2026-12-31)
 
 ### Added
 
@@ -23,6 +15,9 @@
 - **Tidy my project.** Lists files that look unused in a project, with a reason
   and a confidence. Approved files go to the Trash, or are removed on a new
   branch for review when git keeps them.
+- **Old Flutter build caches can go while you work on a project.** Ones
+  unchanged for 30 days are offered, newer ones stay, and `--cache-days`
+  changes the age.
 
 ### Changed
 
